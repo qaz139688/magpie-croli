@@ -5,7 +5,7 @@
     "croli"
   ],
   "summary": {
-    "en": "Four Croli models with native API-key passthrough, daily check-in/tasks, and token-safe official invite links.",
-    "zh": "四模型原生 API Key 直通，支持每日签到/任务与不泄露 token 的官方邀请链接。"
+    "en": "Croli account card for magpie: sign-in, credits, daily check-in and invite links. Croli's free models are client-only since 2026-11-26, so model calls report a clear model-level 404 instead of breaking the account.",
+    "zh": "magpie 里的 Croli 账号卡：登录、积分、每日签到与邀请链接。Croli 自 2026-11-26 起免费模型只能在官方客户端内调用，模型调用会以带原因的模型级 404 报出，不会误标账号失效。"
   }
 }

@@ -19,6 +19,22 @@ const CHANNEL_DOWN =
 const MODEL_UNSERVED =
   /(?:模型|该模型|此模型)[^。．!！\n]{0,60}(?:不存在|不支持|不可用|无权|未开通|未授权|已下线|已停用)|无权(?:访问|使用)(?:该|此)?模型|(?:no such|unknown|invalid|unsupported)\s+model|model[^。\n]{0,80}(?:not\s+(?:supported|accessible|available|found|enabled|allowed|permitted|exist)|does\s?n[o']?t\s+exist)|model_not_found|not\s+(?:authorized|permitted)\s+to\s+(?:use|access)\s+(?:this\s+)?model/i
 
+/**
+ * Croli 免费池的客户端门槛：上游 2026-11-26 起要求请求携带官方客户端的设备身份，
+ * 只带网关 Key 的第三方客户端一律被拒。这是服务端的准入控制，插件侧没有合法途径通过，
+ * 也不该尝试绕过（违反 Croli 服务条款 4.2.3(5) 与 7.1）。
+ *
+ * 识别它只为了两件事：别把这条限制误判成「Key 失效」让用户去重新登录；
+ * 把它降级成模型级错误，让 magpie 的渠道组能正常落到下一个供应商。
+ */
+const CLIENT_GATE =
+  /(?:请将\s*Croli\s*(?:升级|更新)|update\s+Croli\s+to\s+(?:the\s+)?latest|当前设备无法使用\s*Croli|device\s+(?:is\s+)?(?:not\s+allowed|unable|cannot|can't)\s+to?\s*use\s+Croli)/i
+
+/** 命中客户端门槛时给宿主和用户看的话：说清性质，并明确不要重新登录 */
+export const CLIENT_GATE_MESSAGE =
+  "Croli 现在只允许官方客户端调用免费模型（服务端设备校验），magpie 用网关 Key 直连一定被拒。" +
+  "这不是 Key 失效，不用重新登录；插件侧的签到、积分、邀请仍然正常。"
+
 /** 只有明确指出频率或请求数限制时才判定为限流 */
 const RATE_LIMIT = /每分钟|每秒|一分钟内|频率限制|请求(?:数|频率)限制|rate.?limit|too many requests|per\s+(?:second|sec|minute|min)\b|\b[rt]p[ms]\b|throttl/i
 
@@ -44,6 +60,11 @@ export function isUpstreamUnavailable(text) {
 /** 这条错误文案是不是上游渠道自身异常 */
 export function isChannelDown(text) {
   return CHANNEL_DOWN.test(String(text ?? ""))
+}
+
+/** 这条错误文案是不是 Croli 的官方客户端门槛 */
+export function isClientGate(text) {
+  return CLIENT_GATE.test(String(text ?? ""))
 }
 
 /** 这条错误文案是不是模型未提供服务 */
@@ -98,9 +119,46 @@ const REASON = {
 /**
  * 只改写 400/422 中能够明确分类的错误。
  * 非 400/422 直接返回同一对象；400/422 也只读取 clone，原响应始终可读。
+ * （403 的客户端门槛由 rewriteRefusal 在更前面处理。）
+ */
+/**
+ * 客户端门槛是 403，但语义是「这些模型对第三方客户端不可用」，不是登录失效。
+ * 用 404 交给宿主：只影响这一次模型请求，账号和其他模型不受牵连。
+ */
+async function clientGateResponse(res) {
+  let text
+  try {
+    text = await res.clone().text()
+  } catch {
+    return res
+  }
+  if (!isClientGate(text)) return res
+
+  const headers = new Headers(res.headers)
+  headers.delete("content-length")
+  headers.delete("content-encoding")
+  headers.set("content-type", "application/json; charset=utf-8")
+  headers.set("x-magpie-vendor-status", String(res.status))
+  const body = JSON.stringify({
+    error: {
+      // 词表内只有 model_not_found 能表达「这个模型对你不可用」（404 语义，R4）
+      code: "model_not_found",
+      type: "croli_device_gate",
+      vendorCode: "access_denied",
+      message: CLIENT_GATE_MESSAGE,
+      upstream: upstreamText(text, res.status),
+    },
+  })
+  return new Response(body, { status: 404, statusText: REASON[404], headers })
+}
+
+/**
+ * 只改写两类响应：Croli 客户端门槛的 403，以及 400/422 中能够明确分类的错误。
+ * 其余状态（含真登录失效的 403）原样返回，body 不动。
  */
 export async function rewriteRefusal(res) {
   const status = res?.status
+  if (status === 403) return clientGateResponse(res)
   if (status !== 400 && status !== 422) return res
 
   let text

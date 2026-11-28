@@ -2,8 +2,10 @@ import test from "node:test"
 import assert from "node:assert/strict"
 
 import {
+  CLIENT_GATE_MESSAGE,
   classifyRefusal,
   isChannelDown,
+  isClientGate,
   isModelUnserved,
   isMoneyRefusal,
   isUpstreamTimeout,
@@ -47,12 +49,12 @@ test("200 SSE 返回原对象，改写前零 body pull，之后仍可读", async
   assert.ok(pulls() > 0)
 })
 
-for (const status of [401, 403, 429, 500, 502, 503]) {
+for (const status of [401, 429, 500, 502, 503]) {
   test(`${status} 返回原对象，零 body pull 且之后仍可读`, async () => {
     const text = `upstream status ${status}`
     const { response, pulls } = streamedResponse(status, text)
     response.clone = () => {
-      throw new Error("非 400/422 不应 clone")
+      throw new Error(`非 400/422/403 不应 clone`)
     }
 
     const result = await rewriteRefusal(response)
@@ -61,6 +63,44 @@ for (const status of [401, 403, 429, 500, 502, 503]) {
     assert.equal(response.bodyUsed, false)
     assert.equal(await result.text(), text)
     assert.ok(pulls() > 0)
+  })
+}
+
+test("真登录失效的 403 原样放行，不被当成客户端门槛", async () => {
+  const text = '{"error":{"code":"not_logged_in","message":"请先登录"}}'
+  const response = new Response(text, { status: 403 })
+  const result = await rewriteRefusal(response)
+  assert.strictEqual(result, response)
+  assert.equal(response.bodyUsed, false)
+  assert.equal(await result.text(), text)
+})
+
+const CLIENT_GATE_TEXTS = [
+  '{"error":{"code":"access_denied","message":"请将 Croli 升级到最新版本（0.0.18 及以上）后使用免费模型，下载地址：https://croli.net/download/ 。Please update Croli to the latest version (0.0.18 or later) to use free models"}}',
+  '{"error":{"code":"access_denied","message":"当前设备无法使用 Croli 免费模型"}}',
+]
+
+for (const text of CLIENT_GATE_TEXTS) {
+  test("客户端门槛 403 降级为模型级 404，并给出可读原因", async () => {
+    assert.equal(isClientGate(text), true)
+    const original = new Response(text, { status: 403, headers: { "content-length": "9", "x-request-id": "r-1" } })
+    const result = await rewriteRefusal(original)
+
+    assert.notStrictEqual(result, original)
+    assert.equal(result.status, 404)
+    assert.equal(result.headers.get("x-magpie-vendor-status"), "403")
+    assert.equal(result.headers.get("x-request-id"), "r-1")
+    assert.equal(result.headers.get("content-length"), null)
+
+    const body = JSON.parse(await result.text())
+    assert.equal(body.error.code, "model_not_found")
+    assert.equal(body.error.type, "croli_device_gate")
+    assert.equal(body.error.vendorCode, "access_denied")
+    assert.equal(body.error.message, CLIENT_GATE_MESSAGE)
+    assert.ok(body.error.upstream.includes("Croli"))
+
+    assert.equal(original.bodyUsed, false)
+    assert.equal(await original.text(), text)
   })
 }
 
