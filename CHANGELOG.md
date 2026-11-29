@@ -1,5 +1,23 @@
 # 更新记录
 
+## 0.1.11 — 2026-11-30
+
+**新增远程授权登录：浏览器可以在其他设备上**
+
+- 新增 `src/remote-login.mjs` 与登录方式「远程授权登录（浏览器可在其他设备）」：
+  标准 OAuth 2.0 授权码 + PKCE（S256），复用 `src/oauth-pkce.mjs` 已有的
+  `generatePkce()` / `randomState()` / `startLoopback()`（此前只有测试在用，从未接入 `index.mjs`）。
+- 授权页 URL 里带本机 `127.0.0.1:<端口>`，magpie 的 `loopbackPorts()` 能读出端口，
+  于是它会给出「把浏览器最后停住的地址粘回来」的入口；浏览器就在本机时回调自己送达。
+  远程粘贴这条路不需要改宿主，靠的是 magpie 已有的 `pluginsignin_paste.go`。
+- 协议约束（2026-11-30 实测）：Clerk 只接受 `http://127.0.0.1:<任意端口>/callback`，
+  `localhost` 与其他 origin 在 `/oauth/authorize/continue` 上直接 400；设备码授权未启用，
+  `/oauth/device_authorization` 明确回 `does not have the ...device_code grant`。
+- 登录成功后仍走现有 `exchangeRelayKey()` 换网关 `csk_`，保存的凭据形状与一次性导入一致。
+- 文档：README 的登录方式改为四选一，并写明这条只解决登录、不解决设备签名。
+- 测试：新增 `tests/remote-login.test.mjs`（9 例：授权页参数、端口可被 magpie 读出、
+  state 不符不收码、换令牌表单、错误透传、JWT 解析）。
+
 ## 0.1.10 — 2026-11-29
 
 **恢复免费模型调用：插件直接做设备签名**

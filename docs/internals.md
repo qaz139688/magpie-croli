@@ -24,9 +24,33 @@ DSH / 其他 OpenAI 客户端
 
 宿主直接保存 `{ type: "api", key }`。这是推荐路径：没有 `authorize()`、没有网络、没有 OAuth 刷新。
 
-### 一次性导入
+### 远程授权登录（`auth.methods[0]`）
 
-`auth.methods[0]` 使用脚手架的本机客户端导入形态：
+浏览器可以在手机或另一台电脑上。实现见 `src/remote-login.mjs`，走标准 OAuth 2.0
+授权码 + PKCE（S256），**不是**设备码：
+
+1. `beginRemoteLogin()` 起一个只监听 `127.0.0.1:0` 的回调服务（复用 `src/oauth-pkce.mjs`
+   的 `startLoopback`），拿到随机端口，拼出
+   `https://clerk.croli.net/oauth/authorize?…&redirect_uri=http://127.0.0.1:<port>/callback`。
+2. `authorize()` 把这条 URL 交给宿主。URL 的 query 里带着回环 `redirect_uri`，
+   magpie 的 `loopbackPorts()`（`internal/provider/pluginsignin_paste.go`）能从中读出端口，
+   于是它会给出「把浏览器最后停住的地址粘回来」的入口。
+3. `callback()` 等 `wait()` 收到 `code`，用 `exchangeAuthorizationCode()` 到
+   `https://clerk.croli.net/oauth/token` 换 Clerk 令牌，再用 `exchangeRelayKey()`
+   换网关 `csk_`，最后保存 `{ access: <csk>, refresh: <Clerk refresh>, expires, metadata }`。
+
+浏览器和 magpie 在同一台机器上时，回调自己送达，粘贴入口用不上。
+
+协议上两处硬约束（2026-11-30 实测）：
+
+- Clerk 只接受 `http://127.0.0.1:<任意端口>/callback` 作 `redirect_uri`。
+  `localhost` 与其他 origin 在 `/oauth/authorize/continue` 上直接 400。
+- 设备码授权没开：`POST /oauth/device_authorization` 回
+  `The requested OAuth 2.0 Client does not have the 'urn:ietf:params:oauth:grant-type:device_code' grant`。
+
+### 一次性导入（`auth.methods[1]`）
+
+`auth.methods[1]` 使用脚手架的本机客户端导入形态：
 
 1. `authorize()` 立即返回 `opened: true`，不等待网络。
 2. `callback()` 读取一次 Croli `auth.json` 的 Clerk access token。

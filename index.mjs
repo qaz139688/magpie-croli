@@ -19,6 +19,7 @@ import {
   writeCroliInviteSelection,
 } from "./src/croli-account.mjs"
 import { readPreferredUid } from "./src/preferred.mjs"
+import { beginRemoteLogin, exchangeAuthorizationCode, jwtPayload } from "./src/remote-login.mjs"
 import {
   PROVIDER,
   BASE,
@@ -28,6 +29,7 @@ import {
   importDesktopKey,
   fetchLiveModels,
   fetchCredits,
+  exchangeRelayKey,
 } from "./src/croli.mjs"
 
 const PROVIDER_NAME = "Croli 免费模型 Croli Free Models"
@@ -157,6 +159,45 @@ export const CroliAuthPlugin = async (_ctx = {}, _options = {}) => {
       return { type: "failed", error: String(error?.message ?? error) }
     }
   }
+  /** 远程授权进行中的那条 flow（重复发起会换掉它）。 */
+  let pendingRemote = null
+  const remoteLoginResult = async () => {
+    const flow = pendingRemote
+    if (!flow) return { type: "failed", error: "没有正在进行的远程授权，请重新发起" }
+    try {
+      // 浏览器就在本机时回调自己送达；不在时靠 magpie 的「粘贴回调地址」。
+      const { code } = await flow.wait()
+      const tokens = await exchangeAuthorizationCode({
+        code,
+        verifier: flow.verifier,
+        redirectUri: flow.redirectUri,
+      })
+      const relay = await exchangeRelayKey(tokens.accessToken)
+      const payload = jwtPayload(tokens.accessToken)
+      return {
+        type: "success",
+        access: relay.key,
+        refresh: tokens.refreshToken,
+        expires: Date.now() + tokens.expiresIn * 1000,
+        accountId: "",
+        uid: String(payload.sub || ""),
+        metadata: {
+          kind: "croli-gateway-key",
+          userId: String(payload.sub || ""),
+          croliAccessToken: tokens.accessToken,
+          croliExpiresAt: new Date(Date.now() + tokens.expiresIn * 1000).toISOString(),
+          source: "remote-oauth",
+        },
+      }
+    } catch (error) {
+      return { type: "failed", error: String(error?.message ?? error) }
+    } finally {
+      try {
+        flow.close()
+      } catch {}
+      pendingRemote = null
+    }
+  }
 
   return {
     // ① provider 与静态模型表
@@ -197,6 +238,31 @@ export const CroliAuthPlugin = async (_ctx = {}, _options = {}) => {
       ],
 
       methods: [
+        {
+          // 远程授权：浏览器可以在别的设备上（服务器 / Docker / 无桌面机器）。
+          // 授权页 URL 里带着本机 127.0.0.1:<端口>，magpie 会给出「粘贴回调地址」的入口；
+          // 浏览器就在本机时，它自己就把回调送达了。
+          type: "oauth",
+          label: "远程授权登录（浏览器可在其他设备）",
+          async authorize() {
+            try {
+              const flow = await beginRemoteLogin()
+              pendingRemote = flow
+              return {
+                url: flow.url,
+                instructions:
+                  "在任意设备的浏览器里打开这条链接，用 Google 或 GitHub 登录。"
+                  + "浏览器和 magpie 不在同一台机器时，登录后页面会停在打不开的 127.0.0.1 地址上——"
+                  + "把那条完整地址粘回 magpie 即可完成。",
+                method: "auto",
+                opened: true,
+                callback: remoteLoginResult,
+              }
+            } catch (error) {
+              return { type: "failed", error: `无法开始远程授权：${error?.message ?? error}` }
+            }
+          },
+        },
         {
           // 一次性导入：成功后保存的是独立网关 Key，之后不读取客户端。
           type: "oauth",
