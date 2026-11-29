@@ -5,7 +5,7 @@
 // 缺一个回 403 `x-croli-device-auth: missing_signature`，签名串不对回 `bad_signature`。
 //
 // 设备身份来自 Croli 官方客户端在本机注册的 ECDSA P-256 私钥，存放在
-// Windows 凭据管理器 `secret:free-device-key.croli`（UTF-16LE 的 PKCS#8 base64）。
+// Windows 凭据管理器 / macOS 登录钥匙串的 `secret:free-device-key.croli`（PKCS#8 base64）。
 // device_id = sha256(未压缩公钥点 0x04||X||Y) 的 hex，官方客户端本地接口
 // `free_device_local_id` 返回的就是这个值。
 //
@@ -66,6 +66,27 @@ $value = [MagpieCredRead]::Read("${CREDENTIAL_TARGET}")
 if ([string]::IsNullOrWhiteSpace($value)) { exit 3 }
 [Console]::Out.Write($value)
 `
+
+/** macOS：service=croli，account=free-device-key.croli，值为 PKCS#8 base64。 */
+const MACOS_KEYCHAIN_SERVICE = "croli"
+export const MACOS_KEYCHAIN_ACCOUNT = "secret:free-device-key"
+
+/** 从 macOS 钥匙串读出 PKCS#8 base64（失败返回 null）。 */
+export function readCredentialFromMacOS({ exec = execFileSync, env = process.env } = {}) {
+  if (process.platform !== "darwin") return null
+  try {
+    const out = exec("security", ["find-generic-password", "-s", MACOS_KEYCHAIN_SERVICE, "-a", MACOS_KEYCHAIN_ACCOUNT, "-w"], {
+      encoding: "utf8",
+      timeout: 20_000,
+      env,
+    })
+    const value = String(out || "").trim()
+    // 钥匙串锁定 / 用户拒绝授权时 security 会非零退出，这里统一返回 null。
+    return value.startsWith("M") ? value : null
+  } catch {
+    return null
+  }
+}
 
 /** 从 Windows 凭据管理器读出 PKCS#8 base64（失败返回 null）。 */
 export function readCredentialFromWindows({ exec = execFileSync, env = process.env } = {}) {
@@ -128,7 +149,7 @@ export function loadDeviceIdentity({ cacheFile = defaultCacheFile(), exec, env, 
       // 缓存坏了就重读凭据管理器。
     }
   }
-  const b64 = readCredentialFromWindows({ exec, env })
+  const b64 = readCredentialFromMacOS({ exec, env }) ?? readCredentialFromWindows({ exec, env })
   if (!b64) return null
   const identity = identityFromPkcs8(b64)
   memo = identity

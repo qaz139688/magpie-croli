@@ -3,7 +3,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { createHash, generateKeyPairSync, verify } from "node:crypto"
 
-import { deviceIdOf, deviceSignHeaders } from "../src/device-sign.mjs"
+import { deviceIdOf, deviceSignHeaders, readCredentialFromMacOS, MACOS_KEYCHAIN_ACCOUNT } from "../src/device-sign.mjs"
 
 const sha256hex = (data) => createHash("sha256").update(data).digest("hex")
 
@@ -95,4 +95,28 @@ test("缺少网关 Key 时抛错", () => {
     () => deviceSignHeaders({ sk: "", method: "GET", url: "https://ds.croli.net/v1/models", identity }),
     /网关 Key/,
   )
+})
+
+test("macOS：按 service+account 从钥匙串读 PKCS#8 base64", () => {
+  const calls = []
+  const b64 = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg"
+  const value = readCredentialFromMacOS({
+    exec: (cmd, args) => {
+      calls.push([cmd, ...args])
+      return b64 + "\n"
+    },
+  })
+  if (process.platform === "darwin") {
+    assert.equal(value, b64)
+    assert.deepEqual(calls[0], ["security", "find-generic-password", "-s", "croli", "-a", MACOS_KEYCHAIN_ACCOUNT, "-w"])
+  }
+})
+
+test("macOS：钥匙串没有条目或用户拒绝授权时返回 null", () => {
+  const value = readCredentialFromMacOS({
+    exec: () => {
+      throw new Error("SecKeychainSearchCopyNext: item could not be found")
+    },
+  })
+  if (process.platform === "darwin") assert.equal(value, null)
 })
