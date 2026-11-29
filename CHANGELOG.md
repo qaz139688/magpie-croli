@@ -1,5 +1,26 @@
 # 更新记录
 
+## 0.1.10 — 2026-11-29
+
+**恢复免费模型调用：插件直接做设备签名**
+
+- 新增 `src/device-sign.mjs`：读取本机 Croli 客户端注册的设备私钥
+  （Windows 凭据管理器，PKCS#8 ECDSA P-256），按网关要求生成每次请求的设备签名，
+  补齐 `x-croli-device-id` / `x-croli-timestamp` / `x-croli-nonce` / `x-croli-signature` 四个头。
+- `forwardRequest` 在转发前统一重签，并丢弃外部透传的旧 `x-croli-device-*` 头，
+  避免 `missing_signature` / `bad_signature`。
+- `OFFICIAL_UA` 换成官方客户端的 Firefox 140 串。
+- 设备凭据缺失时返回明确的 400 文案（不是登录失效）；上游设备门槛的 404 兜底保留。
+- 本机维护笔记：签名规范、凭据位置、Croli 升级后的自检流程、
+  其他 OpenAI 兼容客户端接入 magpie 的配置（只留本地，不入库）。
+- 新增本机自检脚本（只留本地，不入库）：读凭据 → 签 `/v1/models` → 发一条对话 → 打印结论；
+  网络自动识别（直连 → `HTTPS_PROXY`/`HTTP_PROXY` → Windows 系统代理 → 常见本地代理端口），
+  内网经 WSL 转发的场景已实测（自动选中 `127.0.0.1:19080`）。
+- `docs/internals.md` 补上 `forwardRequest` 的设备签名说明；`MAINTENANCE.md` 模块数更新为 34。
+- 实测：`/v1/models` 200；`DeepSeek-V4.1-Flash`、`claude-opus-5.5` 非流式与流式均正常出字；
+  全套 429 个测试通过，`node scripts/check.mjs` 45/45，`node scripts/check-ua.mjs` 0 失败。
+- 版本 0.1.9 → 0.1.10。
+
 ## 0.1.9 — 2026-11-28
 
 **把「免费模型只能用官方客户端」这条限制说清楚，且不再误伤账号**

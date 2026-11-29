@@ -20,20 +20,19 @@ const MODEL_UNSERVED =
   /(?:模型|该模型|此模型)[^。．!！\n]{0,60}(?:不存在|不支持|不可用|无权|未开通|未授权|已下线|已停用)|无权(?:访问|使用)(?:该|此)?模型|(?:no such|unknown|invalid|unsupported)\s+model|model[^。\n]{0,80}(?:not\s+(?:supported|accessible|available|found|enabled|allowed|permitted|exist)|does\s?n[o']?t\s+exist)|model_not_found|not\s+(?:authorized|permitted)\s+to\s+(?:use|access)\s+(?:this\s+)?model/i
 
 /**
- * Croli 免费池的客户端门槛：上游 2026-11-26 起要求请求携带官方客户端的设备身份，
- * 只带网关 Key 的第三方客户端一律被拒。这是服务端的准入控制，插件侧没有合法途径通过，
- * 也不该尝试绕过（违反 Croli 服务条款 4.2.3(5) 与 7.1）。
- *
- * 识别它只为了两件事：别把这条限制误判成「Key 失效」让用户去重新登录；
- * 把它降级成模型级错误，让 magpie 的渠道组能正常落到下一个供应商。
+ * Croli 免费池的设备门槛：上游 2026-11-26 起要求请求携带官方客户端的设备身份。
+ * 插件已实现正常签名（src/device-sign.mjs，读本机客户端注册的设备私钥）；
+ * 这里保留识别只用于兜底 —— 凭据缺失、设备被移除或上游改协议时，
+ * 别把这类错误误判成「Key 失效」让用户去重新登录，并把它降级成模型级错误，
+ * 让 magpie 的渠道组能正常落到下一个供应商。
  */
 const CLIENT_GATE =
   /(?:请将\s*Croli\s*(?:升级|更新)|update\s+Croli\s+to\s+(?:the\s+)?latest|当前设备无法使用\s*Croli|device\s+(?:is\s+)?(?:not\s+allowed|unable|cannot|can't)\s+to?\s*use\s+Croli)/i
 
 /** 命中客户端门槛时给宿主和用户看的话：说清性质，并明确不要重新登录 */
 export const CLIENT_GATE_MESSAGE =
-  "Croli 现在只允许官方客户端调用免费模型（服务端设备校验），magpie 用网关 Key 直连一定被拒。" +
-  "这不是 Key 失效，不用重新登录；插件侧的签到、积分、邀请仍然正常。"
+  "Croli 拒绝了本机设备签名：本机没有可用的 Croli 设备凭据（未安装/未登录官方客户端，或设备已被移除）。" +
+  "这不是网关 Key 失效，不用重新登录 magpie；在 Croli 客户端里重新登录后重试即可。"
 
 /** 只有明确指出频率或请求数限制时才判定为限流 */
 const RATE_LIMIT = /每分钟|每秒|一分钟内|频率限制|请求(?:数|频率)限制|rate.?limit|too many requests|per\s+(?:second|sec|minute|min)\b|\b[rt]p[ms]\b|throttl/i

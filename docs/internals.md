@@ -42,10 +42,13 @@ DSH / 其他 OpenAI 客户端
 
 `forwardRequest()` 只做这些事情：
 
-- 设置网关 Bearer Key 和完整 Chrome User-Agent。
+- 设置网关 Bearer Key 和官方客户端的 Firefox 140 User-Agent。
 - 把 `croli/<model>` 还原成上游 `<model>`。
 - 流式请求默认补 `stream_options.include_usage: true`。
 - 校验目标 URL，拒绝把 Key 发往非 Croli 地址。
+- 按网关要求计算设备签名（实现见 `src/device-sign.mjs`），补齐
+  `x-croli-device-id / x-croli-timestamp / x-croli-nonce / x-croli-signature` 四个头；
+  外部传来的旧设备头一律丢弃后重签。
 
 它**不会做**这些事情：
 
@@ -80,7 +83,7 @@ DSH / 其他 OpenAI 客户端
 | `claude-opus-5.5` | `group/auto-claude-opus-5-5`，响应头另标 OpenRouter Claude Opus 5.5 | 1,000,000 | 128,000 |
 | `grok-4.6` | `x-ai/grok-4.6` | 500,000 | 450,000 |
 
-上下文与输出上限来自上游实时目录和官方文档，不是脚手架占位值。已实测的模型都识别了测试图中的 `MAGPIE`，因此显式声明 `capabilities.input.image: true`；新增的四项（`gpt-6.1-sol` / `gpt-5.6-sol` / `gpt-5.6-luna` / `claude-sonnet-5`）只实测了文本，窗口字段见上表注释。
+上下文与输出上限来自上游实时目录和官方文档，不是脚手架占位值。已实测的模型都识别了测试图中的 `MAGPIE`，因此显式声明 `capabilities.input.image: true`；新增的四项（`gpt-6.1-sol` / `gpt-5.6-sol` / `gpt-5.6-luna` / `claude-sonnet-5-5`）只实测了文本，上游标识按同 ID 透传、未单独抓包核对，窗口字段见上表注释。
 
 ## 错误分类
 

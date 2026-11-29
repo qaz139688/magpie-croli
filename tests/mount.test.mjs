@@ -13,7 +13,7 @@ const EXPECTED = [
   "gpt-5.6-sol",
   "gpt-5.6-luna",
   "claude-opus-5.5",
-  "claude-sonnet-5",
+  "claude-sonnet-5-5",
   "grok-4.6",
 ]
 

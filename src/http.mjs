@@ -35,7 +35,7 @@ export const CODES = Object.freeze({
  * 别在这里留 `<包名>/<version>`。判据：`node scripts/check-ua.mjs` 退出 0。
  */
 export const OFFICIAL_UA =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
 
 /**
  * 构造公共请求头。UA 默认取 {@link OFFICIAL_UA}；调用方可用 extra 显式覆盖任意默认值。

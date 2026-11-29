@@ -383,7 +383,7 @@ export const CroliAuthPlugin = async (_ctx = {}, _options = {}) => {
       },
     },
 
-    // ⑦ 每账号目录只保留四个已验证模型；目录失败回退静态表，401 才标记 Key 失效。
+    // ⑦ 每账号目录按上游实际模型过滤；目录失败回退静态表，401 才标记 Key 失效。
     provider: {
       id: PROVIDER,
       async models(_provider, { auth } = {}) {

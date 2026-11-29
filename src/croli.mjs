@@ -5,6 +5,7 @@ import { join } from "node:path"
 
 import { rawCredentialOf } from "./credential.mjs"
 import { CODES, OFFICIAL_UA, errorResponse, errorText, readBody } from "./http.mjs"
+import { deviceSignHeaders } from "./device-sign.mjs"
 import { ensureStreamUsage, rewriteJsonBody, stripModelPrefix } from "./request-rewrite.mjs"
 import { rewriteRefusal } from "./status.mjs"
 
@@ -38,7 +39,7 @@ export const MODEL_SPECS = Object.freeze([
   { id: "gpt-5.6-sol", name: "GPT-5.6 Sol", context: 1_000_000, output: 128_000, efforts: ["low", "medium", "high"] },
   { id: "gpt-5.6-luna", name: "GPT-5.6 Luna", context: 1_000_000, output: 128_000, efforts: ["low", "medium", "high"] },
   { id: "claude-opus-5.5", name: "Claude Opus 5.5", context: 1_000_000, output: 128_000, efforts: ["low", "medium", "high"] },
-  { id: "claude-sonnet-5", name: "Claude Sonnet 5", context: 1_000_000, output: 128_000, efforts: ["low", "medium", "high"] },
+  { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", context: 1_000_000, output: 128_000, efforts: ["low", "medium", "high"] },
   { id: "grok-4.6", name: "Grok 4.6", context: 500_000, output: 450_000, efforts: ["low", "medium", "high"] },
 ])
 
@@ -229,6 +230,8 @@ export async function forwardRequest(input, init, auth, { fetchImpl = fetch, inc
   for (const [name, value] of incoming) {
     const lower = name.toLowerCase()
     if (["authorization", "x-api-key", "x-goog-api-key", "host", "content-length", "content-encoding", "user-agent"].includes(lower)) continue
+    // 设备头只能由本机私钥重签；透传旧值会变成 missing_signature / bad_signature。
+    if (lower.startsWith("x-croli-device-") || lower === "x-croli-timestamp" || lower === "x-croli-nonce" || lower === "x-croli-signature") continue
     headers[name] = value
   }
   if (!Object.keys(headers).some((name) => name.toLowerCase() === "content-type")) headers["content-type"] = "application/json"
@@ -239,9 +242,16 @@ export async function forwardRequest(input, init, auth, { fetchImpl = fetch, inc
     body = rewriteJsonBody(body, [stripModelPrefix(PROVIDER), ...(includeUsage ? [ensureStreamUsage] : [])])
   }
 
+  const method = init?.method ?? request?.method ?? "POST"
+  try {
+    Object.assign(headers, deviceSignHeaders({ sk: key, method, url, body: body ?? null }))
+  } catch (error) {
+    return errorResponse(error?.message ?? String(error), 400, CODES.invalidRequest)
+  }
+
   try {
     const response = await fetchImpl(url, {
-      method: init?.method ?? request?.method ?? "POST",
+      method,
       headers,
       body,
       signal: init?.signal ?? request?.signal ?? AbortSignal.timeout(300_000),

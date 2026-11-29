@@ -10,3 +10,8 @@ kifu/
 
 # 本机真实模型验证结果（不含密钥，但不作为发布包内容）
 verification/
+
+# 内部交接与设备签名说明：只留本地，不进公开仓库
+magpie-croli-handoff/
+docs/device-signing.md
+scripts/verify-device-sign.mjs
