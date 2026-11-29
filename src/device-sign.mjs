@@ -4,8 +4,11 @@
 //   x-croli-device-id / x-croli-timestamp / x-croli-nonce / x-croli-signature
 // 缺一个回 403 `x-croli-device-auth: missing_signature`，签名串不对回 `bad_signature`。
 //
-// 设备身份来自 Croli 官方客户端在本机注册的 ECDSA P-256 私钥，存放在
-// Windows 凭据管理器 `secret:free-device-key.croli`（UTF-16LE 的 PKCS#8 base64）。
+// 设备身份来自 Croli 官方客户端在本机注册的 ECDSA P-256 私钥，存放在系统钥匙串：
+//   · Windows：凭据管理器 `secret:free-device-key.croli`（UTF-16LE 的 PKCS#8 base64）
+//   · Linux/macOS：Secret Service（D-Bus），rust-keyring 写的那一条，
+//     attributes 是 service=croli / username=free-device-key / application=rust-keyring
+//     （macOS 上同一个库落到 login keychain，secret-tool 读不到，走 `security`）。
 // device_id = sha256(未压缩公钥点 0x04||X||Y) 的 hex，官方客户端本地接口
 // `free_device_local_id` 返回的就是这个值。
 //
@@ -85,6 +88,67 @@ export function readCredentialFromWindows({ exec = execFileSync, env = process.e
   }
 }
 
+/**
+ * 从 Secret Service（D-Bus）读 PKCS#8 base64 —— Linux 上没有 `secret-tool` 就返回 null。
+ *
+ * 官方客户端用 rust-keyring，它在 Secret Service 里写的 attributes 是
+ * `service` / `username` / `application`，值分别是 `croli` / `free-device-key` / `rust-keyring`。
+ * 有些版本只用 service + username，所以两组都试。
+ */
+export function readCredentialFromSecretService({ exec = execFileSync, env = process.env } = {}) {
+  if (process.platform !== "linux") return null
+  // 实测（gnome-keyring 50 / rust-keyring 3.6.3，Croli 0.0.19）attributes 是：
+  //   service=croli, username=secret:free-device-key, target=default, application=rust-keyring
+  // 注意 username 带着 `secret:` 前缀——那是 rust-keyring 的命名约定，不是我们编的。
+  // 其余几组是不同版本可能用的形状，按特异性从高到低试。
+  const attempts = [
+    ["service", "croli", "username", "secret:free-device-key", "target", "default"],
+    ["service", "croli", "username", "secret:free-device-key"],
+    ["service", "croli", "username", "free-device-key"],
+    ["application", "rust-keyring", "service", "croli", "username", "secret:free-device-key"],
+    ["service", "croli", "account", "free-device-key"],
+  ]
+  for (const attrs of attempts) {
+    try {
+      const out = exec("secret-tool", ["lookup", ...attrs], {
+        encoding: "utf8",
+        timeout: 10_000,
+        env,
+        stdio: ["ignore", "pipe", "ignore"],
+      })
+      const value = String(out || "").trim()
+      if (value.startsWith("M")) return value
+    } catch {
+      // 没有 secret-tool、没有 D-Bus、或这一组 attributes 不存在：试下一组。
+    }
+  }
+  return null
+}
+
+/** 从 macOS 登录钥匙串读 PKCS#8 base64（`security find-generic-password`）。 */
+export function readCredentialFromKeychain({ exec = execFileSync, env = process.env } = {}) {
+  if (process.platform !== "darwin") return null
+  try {
+    const out = exec("security", ["find-generic-password", "-s", "croli", "-a", "free-device-key", "-w"], {
+      encoding: "utf8",
+      timeout: 10_000,
+      env,
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+    const value = String(out || "").trim()
+    return value.startsWith("M") ? value : null
+  } catch {
+    return null
+  }
+}
+
+/** 按当前平台读本机设备私钥（PKCS#8 base64）；读不到返回 null。 */
+export function readCredential({ exec, env, platform = process.platform } = {}) {
+  if (platform === "win32") return readCredentialFromWindows({ exec, env })
+  if (platform === "darwin") return readCredentialFromKeychain({ exec, env }) ?? readCredentialFromSecretService({ exec, env })
+  return readCredentialFromSecretService({ exec, env })
+}
+
 function sha256hex(data) {
   return createHash("sha256").update(data).digest("hex")
 }
@@ -128,7 +192,7 @@ export function loadDeviceIdentity({ cacheFile = defaultCacheFile(), exec, env, 
       // 缓存坏了就重读凭据管理器。
     }
   }
-  const b64 = readCredentialFromWindows({ exec, env })
+  const b64 = readCredential({ exec, env })
   if (!b64) return null
   const identity = identityFromPkcs8(b64)
   memo = identity
@@ -158,7 +222,11 @@ export function deviceSignHeaders({ sk, method, url, body, identity, now = Date.
   // identity 显式传 null 表示「没有凭据」，不要回退到本机凭据（测试与无凭据场景用）。
   const device = identity === undefined ? loadDeviceIdentity() : identity
   if (!device) {
-    const error = new Error("未找到 Croli 设备凭据：请先安装并登录 Croli 官方客户端（secret:free-device-key.croli）")
+    const error = new Error(
+      process.platform === "win32"
+        ? "未找到 Croli 设备凭据：请先安装并登录 Croli 官方客户端（secret:free-device-key.croli）"
+        : "未找到 Croli 设备凭据：请先在本机安装并登录 Croli 官方客户端，并确保系统钥匙串（Linux 的 gnome-keyring / KWallet）已解锁",
+    )
     error.code = "croli_device_credential_missing"
     throw error
   }

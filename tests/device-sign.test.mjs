@@ -96,3 +96,41 @@ test("缺少网关 Key 时抛错", () => {
     /网关 Key/,
   )
 })
+// ---- 平台读取路径：Linux 走 Secret Service，macOS 走 login keychain ----
+
+test("readCredential：Linux 用 secret-tool lookup 读 service=croli / username=free-device-key", async () => {
+  const { readCredentialFromSecretService } = await import("../src/device-sign.mjs")
+  const calls = []
+  const exec = (cmd, args) => {
+    calls.push([cmd, ...args])
+    // 第一组 attributes 就命中
+    if (args.join(" ").includes("username free-device-key")) return "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg\n"
+    throw new Error("no such secret")
+  }
+  const value = readCredentialFromSecretService({ exec })
+  assert.ok(value?.startsWith("M"), "应当读到 PKCS#8 base64")
+  assert.equal(calls[0][0], "secret-tool")
+  assert.deepEqual(calls[0].slice(1, 3), ["lookup", "service"])
+})
+
+test("readCredential：secret-tool 不存在时不抛，返回 null", async () => {
+  const { readCredentialFromSecretService } = await import("../src/device-sign.mjs")
+  const exec = () => {
+    const error = new Error("spawnSync secret-tool ENOENT")
+    error.code = "ENOENT"
+    throw error
+  }
+  assert.equal(readCredentialFromSecretService({ exec }), null)
+})
+
+test("readCredential：非 win32/darwin 平台不会去调 powershell", async () => {
+  const { readCredential } = await import("../src/device-sign.mjs")
+  const calls = []
+  const exec = (cmd) => {
+    calls.push(cmd)
+    throw new Error("nope")
+  }
+  readCredential({ exec, platform: "linux" })
+  assert.ok(!calls.includes("powershell.exe"), "Linux 上不能调 powershell")
+  assert.ok(calls.includes("secret-tool"))
+})

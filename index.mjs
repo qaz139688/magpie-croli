@@ -159,13 +159,13 @@ export const CroliAuthPlugin = async (_ctx = {}, _options = {}) => {
       return { type: "failed", error: String(error?.message ?? error) }
     }
   }
-  /** 远程授权进行中的那条 flow（重复发起会换掉它）。 */
+  /** 远程授权进行中的那条 flow（一次只允许一条：重复点会换掉它）。 */
   let pendingRemote = null
   const remoteLoginResult = async () => {
     const flow = pendingRemote
     if (!flow) return { type: "failed", error: "没有正在进行的远程授权，请重新发起" }
     try {
-      // 浏览器就在本机时回调自己送达；不在时靠 magpie 的「粘贴回调地址」。
+      // 浏览器在同一台机器上时，回调已经自己到了；不在时靠 magpie 的「粘贴回调地址」。
       const { code } = await flow.wait()
       const tokens = await exchangeAuthorizationCode({
         code,

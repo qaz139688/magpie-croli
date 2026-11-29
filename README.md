@@ -80,21 +80,32 @@ magpie plugin add github:qaz139688/magpie-croli
 
 然后四选一：
 
-1. **远程授权登录**：选择「远程授权登录（浏览器可在其他设备）」。magpie 会打印一条
-   `https://clerk.croli.net/oauth/authorize?...` 链接，**在任意设备**的浏览器里打开，
+1. **远程授权登录**（推荐给服务器 / Docker / 没有浏览器的机器）：选择「远程授权登录（浏览器可在其他设备）」。
+   magpie 会打印一条 `https://clerk.croli.net/oauth/authorize?...` 链接——**在任意设备**的浏览器里打开，
    用 Google 或 GitHub 登录。浏览器和 magpie 不在同一台机器时，页面会停在打不开的
-   `http://127.0.0.1:<端口>/callback?...` 上；把那条完整地址粘回 magpie 即可完成。
-   这条走标准 OAuth 2.0 授权码 + PKCE（S256），`state` 校验、Host 校验、10 分钟超时都由插件兜住。
-2. **一次性导入**：在 Croli 供应商卡片选择「从本机 Croli 登录态导入 API Key」。导入只发生一次，之后聊天不再读取客户端登录文件；设备签名只用本机凭据管理器里的设备私钥。
+   `http://127.0.0.1:<端口>/callback?...` 上；把那条完整地址粘回 magpie 就完成了。
+   这条走标准 OAuth 2.0 authorization_code + PKCE，`state` 校验、Host 校验、10 分钟超时都由插件自己兜住。
+2. **一次性导入**：选择「从本机 Croli 登录态导入 API Key」。导入只发生一次，之后聊天不再读取客户端登录文件；
+   设备签名只用系统钥匙串里的设备私钥。
 3. **邀请注册**：选择「使用邀请链接注册并导入」，在 `inviteSource` 下拉中选择最新账号、指定账号或手动邀请码；默认首选账号并记住选择，仅新注册账号有效。
 4. **手动粘贴**：选择「Croli 网关 API Key」，粘贴 `csk_...`。
 
-> 远程授权登录解决的是**登录**，不解决**设备签名**。网关对每条请求都验设备签名，
-> 设备必须由官方客户端在本机注册过，所以发消息仍需要本机装过并登录过 Croli 客户端。
-> 这条的价值在于：登录态过期、或本机是无头环境不方便点 GUI 时，能用另一台设备的浏览器把账号登进去。
+**前提**：第 2、3 条需要本机安装并登录过 Croli 官方客户端（设备私钥由它注册到系统钥匙串）。
+第 1 条不需要——但**聊天仍然需要本机设备私钥**，因为网关对每条请求都验设备签名，
+所以无论走哪条登录方式，最终都要在本机装一次 Croli 客户端并登录，把设备注册出来。
 
-**前提**：本机需要安装并登录过 Croli 官方客户端（设备私钥由它注册到 Windows 凭据管理器）。
 换机器、重装系统或在客户端里移除设备后，重新登录一次 Croli 即可；插件本身不需要客户端进程常驻。
+
+### 设备私钥在哪
+
+| 平台 | 位置 | 读取方式 |
+|---|---|---|
+| Windows | 凭据管理器 `secret:free-device-key.croli` | PowerShell + DPAPI（PKCS#8 base64，UTF-16LE） |
+| Linux | Secret Service（gnome-keyring / KWallet），`service=croli`、`username=free-device-key` | `secret-tool lookup` |
+| macOS | login keychain，同 service/account | `security find-generic-password` |
+
+Linux 上 `secret-tool` 属于 `libsecret-tools`（`apt install libsecret-tools`），
+并且需要有一个解锁的钥匙串（`gnome-keyring-daemon --unlock --components=secrets`，或桌面登录时自动解锁）。
 
 也可使用命令行进入登录流程：
 
@@ -115,8 +126,25 @@ curl http://127.0.0.1:3425/v1/models
 
 **模型调用报「Croli 拒绝了本机设备签名」怎么办？**
 说明本机没有可用的 Croli 设备凭据：没装客户端、没登录过，或在 Croli 里把这台设备移除了。
-打开 Croli 客户端登录一次即可（插件会从 Windows 凭据管理器读取设备私钥并自动重签）。
+打开 Croli 客户端登录一次即可（插件会从系统钥匙串读取设备私钥并自动重签）。
 这条错误是模型级 `404`（`type: croli_device_gate`），不会把账号误标成登录失效，渠道组也能落到下一个供应商。
+
+**Linux 上读不到设备私钥？**
+装 `libsecret-tools`，确认钥匙串已解锁，然后：
+
+```bash
+secret-tool lookup service croli username free-device-key | head -c 20
+```
+
+输出以 `M` 开头（PKCS#8 的 DER 首字节 `0x30` 的 base64）就是读到了。
+`secret-tool: Address element "" does not contain a colon` 是 `DBUS_SESSION_BUS_ADDRESS` 没设，
+用 `dbus-run-session -- bash` 或 `eval "$(dbus-launch --sh-syntax)"` 起一个会话总线。
+
+**设备私钥能不能自己生成一把？**
+不能。网关会回 `403 x-croli-device-auth: unknown_device`——设备必须由官方客户端向
+`/api/device/register` 注册过，自己造的 P-256 密钥只是「签名格式对」，网关不认这个设备。
+同理，设备码授权（RFC 8628）也没有开：Clerk 的 `/oauth/device_authorization` 明确回
+`does not have the 'urn:ietf:params:oauth:grant-type:device_code' grant`。
 
 **设备签名会不会碰到账号密码？**
 不会。插件只读取本机 Croli 客户端注册的 ECDSA P-256 私钥，用它给每次请求签一个短时签名；

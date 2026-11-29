@@ -27,7 +27,7 @@ DSH / 其他 OpenAI 客户端
 ### 远程授权登录（`auth.methods[0]`）
 
 浏览器可以在手机或另一台电脑上。实现见 `src/remote-login.mjs`，走标准 OAuth 2.0
-授权码 + PKCE（S256），**不是**设备码：
+authorization code + PKCE（S256），**不是**设备码：
 
 1. `beginRemoteLogin()` 起一个只监听 `127.0.0.1:0` 的回调服务（复用 `src/oauth-pkce.mjs`
    的 `startLoopback`），拿到随机端口，拼出
@@ -41,12 +41,13 @@ DSH / 其他 OpenAI 客户端
 
 浏览器和 magpie 在同一台机器上时，回调自己送达，粘贴入口用不上。
 
-协议上两处硬约束（2026-11-30 实测）：
+协议上两处硬约束（2026-11-29 实测）：
 
 - Clerk 只接受 `http://127.0.0.1:<任意端口>/callback` 作 `redirect_uri`。
   `localhost` 与其他 origin 在 `/oauth/authorize/continue` 上直接 400。
 - 设备码授权没开：`POST /oauth/device_authorization` 回
-  `The requested OAuth 2.0 Client does not have the 'urn:ietf:params:oauth:grant-type:device_code' grant`。
+  `The requested OAuth 2.0 Client does not have the 'urn:ietf:params:oauth:grant-type:device_code' grant`，
+  `/oauth/device` 是 404。
 
 ### 一次性导入（`auth.methods[1]`）
 
@@ -72,6 +73,9 @@ DSH / 其他 OpenAI 客户端
 - 校验目标 URL，拒绝把 Key 发往非 Croli 地址。
 - 按网关要求计算设备签名（实现见 `src/device-sign.mjs`），补齐
   `x-croli-device-id / x-croli-timestamp / x-croli-nonce / x-croli-signature` 四个头；
+  设备私钥按平台读取：Windows 走凭据管理器 + DPAPI，Linux 走 Secret Service
+  （`secret-tool lookup service croli username free-device-key`），macOS 走
+  `security find-generic-password`；
   外部传来的旧设备头一律丢弃后重签。
 
 它**不会做**这些事情：
