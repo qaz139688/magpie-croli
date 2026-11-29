@@ -192,7 +192,7 @@ test("OAuth callback 完成一次性导入，之后保存的是网关 Key", asyn
     process.env.CROLI_AUTH_FILE = file
     t.mock.method(globalThis, "fetch", async () => json({ resources: [{ url: BASE, sk: "csk_callback", models: MODEL_SPECS.map((spec) => spec.id) }] }))
     const plugin = await CroliAuthPlugin()
-    const flow = await plugin.auth.methods[0].authorize()
+    const flow = await plugin.auth.methods[1].authorize()
     const result = await flow.callback()
     assert.equal(result.type, "success")
     assert.equal(result.access, "csk_callback")

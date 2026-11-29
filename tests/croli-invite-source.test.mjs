@@ -83,7 +83,7 @@ test("登录第一问是邀请来源 select，默认首选账号且 authorize �
   const countingFetch = async (...args) => { calls++; return inviteFetch(...args) }
   try {
     const plugin = await CroliAuthPlugin({}, pluginOptions(cacheDir, configDir, countingFetch))
-    const method = plugin.auth.methods[1]
+    const method = plugin.auth.methods[2]
     assert.equal(method.prompts[0].type, "select")
     assert.equal(method.prompts[0].options[0].value, "user_A")
     const prompt = await method.ask({})
@@ -108,14 +108,14 @@ test("指定账号取自己的码并记住选择，下一次仍排第一", async
   const { cacheDir, configDir } = await seedInvites()
   try {
     const plugin = await CroliAuthPlugin({}, pluginOptions(cacheDir, configDir))
-    const method = plugin.auth.methods[1]
+    const method = plugin.auth.methods[2]
     await method.ask({})
     assert.equal(await method.ask({ inviteSource: "user_B" }), null)
     assert.equal((await method.authorize(undefined)).url, "https://www.croli.net/invite/?code=Latest123")
     assert.equal(JSON.parse(await readFile(join(cacheDir, "croli-invite-source.json"), "utf8")).code, "user_B")
 
     const next = await CroliAuthPlugin({}, pluginOptions(cacheDir, configDir))
-    assert.equal(next.auth.methods[1].prompts[0].options[0].value, "user_B")
+    assert.equal(next.auth.methods[2].prompts[0].options[0].value, "user_B")
   } finally {
     await rm(cacheDir, { recursive: true, force: true })
     await rm(configDir, { recursive: true, force: true })
@@ -126,13 +126,13 @@ test("显式选择 latest 记住的是滚动策略而不是当前账号", async 
   const { cacheDir, configDir } = await seedInvites()
   try {
     const plugin = await CroliAuthPlugin({}, pluginOptions(cacheDir, configDir))
-    const method = plugin.auth.methods[1]
+    const method = plugin.auth.methods[2]
     await method.ask({})
     assert.equal(await method.ask({ inviteSource: "latest" }), null)
     assert.equal((await method.authorize(undefined)).url, "https://www.croli.net/invite/?code=Latest123")
     assert.equal(JSON.parse(await readFile(join(cacheDir, "croli-invite-source.json"), "utf8")).code, "latest")
     const next = await CroliAuthPlugin({}, pluginOptions(cacheDir, configDir))
-    assert.equal(next.auth.methods[1].prompts[0].options[0].value, "latest")
+    assert.equal(next.auth.methods[2].prompts[0].options[0].value, "latest")
   } finally {
     await rm(cacheDir, { recursive: true, force: true })
     await rm(configDir, { recursive: true, force: true })
@@ -143,7 +143,7 @@ test("关闭首选开关后不提问，自动使用最新账号", async () => {
   const { cacheDir, configDir } = await seedInvites()
   try {
     const plugin = await CroliAuthPlugin({ magpie: { option: () => false } }, pluginOptions(cacheDir, configDir))
-    const method = plugin.auth.methods[1]
+    const method = plugin.auth.methods[2]
     assert.deepEqual(method.prompts, [])
     assert.equal(await method.ask({}), null)
     assert.equal((await method.authorize(undefined)).url, "https://www.croli.net/invite/?code=Latest123")
@@ -157,7 +157,7 @@ test("手动分支才问邀请码并记住，非法输入不会进入注册链�
   const { cacheDir, configDir } = await seedInvites()
   try {
     const plugin = await CroliAuthPlugin({}, pluginOptions(cacheDir, configDir))
-    const method = plugin.auth.methods[1]
+    const method = plugin.auth.methods[2]
     await method.ask({})
     assert.equal((await method.ask({ inviteSource: "manual" })).key, "invite")
     assert.equal(await method.ask({ inviteSource: "manual", invite: "Manual123" }), null)
@@ -165,10 +165,10 @@ test("手动分支才问邀请码并记住，非法输入不会进入注册链�
     assert.equal(JSON.parse(await readFile(join(cacheDir, "croli-invite.json"), "utf8")).code, "Manual123")
     assert.equal(JSON.parse(await readFile(join(cacheDir, "croli-invite-source.json"), "utf8")).code, "manual")
     const remembered = await CroliAuthPlugin({}, pluginOptions(cacheDir, configDir))
-    assert.equal(remembered.auth.methods[1].prompts[0].options[0].value, "manual")
+    assert.equal(remembered.auth.methods[2].prompts[0].options[0].value, "manual")
 
     const invalidPlugin = await CroliAuthPlugin({}, pluginOptions(cacheDir, configDir))
-    const invalidMethod = invalidPlugin.auth.methods[1]
+    const invalidMethod = invalidPlugin.auth.methods[2]
     await invalidMethod.ask({})
     await invalidMethod.ask({ inviteSource: "manual" })
     const retry = await invalidMethod.ask({ inviteSource: "manual", invite: "https://attacker.invalid/?code=bad" })

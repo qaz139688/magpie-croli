@@ -142,6 +142,10 @@ export function defaultCroliAuthFiles(env = process.env) {
   if (env.CROLI_AUTH_FILE) return [env.CROLI_AUTH_FILE]
   const files = []
   if (env.APPDATA) files.push(join(env.APPDATA, "croli", "auth.json"))
+  // Electron 的 app.getPath('userData') 用 productName，Linux 上是 `~/.config/Croli`
+  // （大写 C）；早期版本/大小写敏感以外的文件系统上可能是小写。两个都试，
+  // 否则 Linux 上「从本机登录态导入」永远报 auth.json 不存在。
+  files.push(join(homedir(), ".config", "Croli", "auth.json"))
   files.push(join(homedir(), ".config", "croli", "auth.json"))
   return [...new Set(files)]
 }

@@ -35,13 +35,18 @@ test("九项钩子、三种登录与数据字段齐全", async () => {
   assert.equal(plugin.provider.id, "croli")
   assert.ok(plugin.auth.icon.startsWith("data:image/"))
   assert.ok(plugin.auth.maxConcurrency >= 1)
-  assert.equal(plugin.auth.methods.length, 3)
+  assert.equal(plugin.auth.methods.length, 4)
+  // 0 = 远程授权（浏览器可在其他设备），1 = 本机导入，2 = 邀请注册，3 = 网关 API Key
+  assert.match(plugin.auth.methods[0].label, /远程授权/)
   assert.equal(plugin.auth.methods[0].type, "oauth")
   assert.equal(plugin.auth.methods[0].authorize.constructor.name, "AsyncFunction")
+  assert.match(plugin.auth.methods[1].label, /本机 Croli 登录态/)
   assert.equal(plugin.auth.methods[1].type, "oauth")
   assert.equal(plugin.auth.methods[1].authorize.constructor.name, "AsyncFunction")
-  assert.equal(plugin.auth.methods[2].type, "api")
-  assert.equal(plugin.auth.methods[2].authorize, undefined, "API Key 应由宿主原样保存")
+  assert.equal(plugin.auth.methods[2].type, "oauth")
+  assert.equal(plugin.auth.methods[2].authorize.constructor.name, "AsyncFunction")
+  assert.equal(plugin.auth.methods[3].type, "api")
+  assert.equal(plugin.auth.methods[3].authorize, undefined, "API Key 应由宿主原样保存")
 })
 
 test("config 声明完整模型表，窗口和实测图片能力完整", async () => {
@@ -71,7 +76,7 @@ test("config 声明完整模型表，窗口和实测图片能力完整", async (
 
 test("一次性导入的 authorize 立即返回且不打开浏览器", async () => {
   const plugin = await CroliAuthPlugin()
-  const flow = await plugin.auth.methods[0].authorize()
+  const flow = await plugin.auth.methods[1].authorize()
   assert.equal(flow.opened, true)
   assert.equal(flow.method, "auto")
   assert.equal(typeof flow.callback, "function")

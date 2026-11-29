@@ -1,5 +1,24 @@
 # 更新记录
 
+## 0.1.11 — 2026-11-30
+
+**新增远程授权登录；修掉 Linux 上两条必然失败的登录路径**
+
+- 新增 `src/remote-login.mjs` + 登录方式「远程授权登录（浏览器可在其他设备）」：
+  标准 OAuth 2.0 authorization_code + PKCE（S256），浏览器可以在手机或另一台电脑上。
+  授权页 URL 里带本机 `127.0.0.1:<端口>`，magpie 的 `loopbackPorts()` 能读出端口，
+  于是它会给用户「把浏览器最后停住的地址粘回来」的入口；浏览器在本机时回调自己送达。
+  实测 Clerk 只接受 `http://127.0.0.1:<任意端口>/callback`，`localhost` 与其他 origin 一律 400。
+- 修 `defaultCroliAuthFiles()`：Linux 上 Electron 的 `userData` 是 `~/.config/Croli`（大写 C），
+  原来只找 `~/.config/croli`，导致「从本机登录态导入」在 Linux 上必然 `ENOENT`。两个路径都试。
+- 修 `device-sign.mjs`：设备私钥原来只从 Windows 凭据管理器读，Linux/macOS 上永远拿不到，
+  所有聊天请求都是 400。新增 `readCredentialFromSecretService()`（`secret-tool lookup`，
+  `service=croli` / `username=free-device-key`）与 `readCredentialFromKeychain()`（macOS `security`），
+  统一由 `readCredential()` 按平台分派；读不到时按平台给不同的提示文案。
+- 文档：README 补「设备私钥在哪」表、Linux 钥匙串排障、以及「自己造密钥不认」的说明。
+- 测试：`tests/remote-login.test.mjs`（9 例：授权页参数、端口可被 magpie 读出、state 不符不收码、
+  换令牌表单、错误透传）+ `tests/device-sign.test.mjs` 新增 3 例平台分派用例。
+
 ## 0.1.10 — 2026-11-29
 
 **恢复免费模型调用：插件直接做设备签名**
