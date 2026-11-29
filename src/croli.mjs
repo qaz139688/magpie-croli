@@ -214,7 +214,7 @@ function gatewayUrl(input) {
 }
 
 /** 只改鉴权、模型前缀和 stream usage；messages/system/tools 保持原样。 */
-export async function forwardRequest(input, init, auth, { fetchImpl = fetch, includeUsage = true } = {}) {
+export async function forwardRequest(input, init, auth, { fetchImpl = fetch, includeUsage = true, deviceIdentity } = {}) {
   let key
   let url
   try {
@@ -244,7 +244,8 @@ export async function forwardRequest(input, init, auth, { fetchImpl = fetch, inc
 
   const method = init?.method ?? request?.method ?? "POST"
   try {
-    Object.assign(headers, deviceSignHeaders({ sk: key, method, url, body: body ?? null }))
+    // deviceIdentity 只给测试注入固定密钥用；生产路径留空，由本机凭据管理器读取。
+    Object.assign(headers, deviceSignHeaders({ sk: key, method, url, body: body ?? null, identity: deviceIdentity }))
   } catch (error) {
     return errorResponse(error?.message ?? String(error), 400, CODES.invalidRequest)
   }

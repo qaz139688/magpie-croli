@@ -17,6 +17,8 @@
   网络自动识别（直连 → `HTTPS_PROXY`/`HTTP_PROXY` → Windows 系统代理 → 常见本地代理端口），
   内网经 WSL 转发的场景已实测（自动选中 `127.0.0.1:19080`）。
 - `docs/internals.md` 补上 `forwardRequest` 的设备签名说明；`MAINTENANCE.md` 模块数更新为 34。
+- 测试：设备身份支持注入固定密钥，`forwardRequest` 的用例在没有本机凭据的环境（CI / Linux）也能跑；
+  新增 `tests/device-sign.test.mjs` 覆盖 `device_id` 算法、六行 canonical 与验签。
 - 实测：`/v1/models` 200；`DeepSeek-V4.1-Flash`、`claude-opus-5.5` 非流式与流式均正常出字；
   全套 429 个测试通过，`node scripts/check.mjs` 45/45，`node scripts/check-ua.mjs` 0 失败。
 - 版本 0.1.9 → 0.1.10。

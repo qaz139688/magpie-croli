@@ -5,7 +5,16 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { CroliAuthPlugin } from "../index.mjs"
+import { createHash, generateKeyPairSync } from "node:crypto"
 import { OFFICIAL_UA, CODES } from "../src/http.mjs"
+
+// 测试用的固定设备身份：CI 是 Linux，读不到 Windows 凭据，必须注入。
+const TEST_IDENTITY = (() => {
+  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" })
+  const jwk = publicKey.export({ format: "jwk" })
+  const raw = Buffer.concat([Buffer.from("04", "hex"), Buffer.from(jwk.x, "base64url"), Buffer.from(jwk.y, "base64url")])
+  return { key: privateKey, publicKey, deviceId: createHash("sha256").update(raw).digest("hex") }
+})()
 import {
   BASE,
   RELAY_SEARCH,
@@ -36,6 +45,7 @@ test("直通只改模型前缀与 stream usage，消息和工具 schema 原样�
   let captured
   const upstream = new Response("data: [DONE]\n\n", { status: 200, headers: { "content-type": "text/event-stream" } })
   const result = await forwardRequest(`${BASE}/chat/completions`, { method: "POST", body: raw, headers: { "x-custom": "kept" } }, auth, {
+    deviceIdentity: TEST_IDENTITY,
     fetchImpl: async (url, init) => {
       captured = { url, init }
       return upstream
@@ -61,6 +71,7 @@ test("关闭 usage 或非流式时不添加 stream_options", async () => {
   for (const [includeUsage, stream] of [[false, true], [true, false]]) {
     let body
     await forwardRequest(`${BASE}/chat/completions`, { method: "POST", body: JSON.stringify({ model: "grok-4.6", messages: [], stream }) }, auth, {
+    deviceIdentity: TEST_IDENTITY,
       includeUsage,
       fetchImpl: async (_url, init) => {
         body = JSON.parse(init.body)
@@ -74,6 +85,7 @@ test("关闭 usage 或非流式时不添加 stream_options", async () => {
 test("外部 URL 不会偷走 API Key", async () => {
   let called = false
   const response = await forwardRequest("https://attacker.invalid/v1/chat/completions", { body: "{}" }, auth, {
+    deviceIdentity: TEST_IDENTITY,
     fetchImpl: async () => { called = true; return json({}) },
   })
   assert.equal(called, false)
@@ -84,6 +96,7 @@ test("外部 URL 不会偷走 API Key", async () => {
 test("误贴 JWT 时返回清晰 401，不发给上游", async () => {
   let called = false
   const response = await forwardRequest(`${BASE}/chat/completions`, { body: "{}" }, { type: "api", key: fakeJwt({ sub: "user_test" }) }, {
+    deviceIdentity: TEST_IDENTITY,
     fetchImpl: async () => { called = true; return json({}) },
   })
   assert.equal(called, false)
@@ -93,6 +106,7 @@ test("误贴 JWT 时返回清晰 401，不发给上游", async () => {
 
 test("模型级 400 翻成 404，响应原文保留", async () => {
   const response = await forwardRequest(`${BASE}/chat/completions`, { body: "{}" }, auth, {
+    deviceIdentity: TEST_IDENTITY,
     fetchImpl: async () => json({ error: { message: "Model not found" } }, 400),
   })
   assert.equal(response.status, 404)
@@ -102,11 +116,13 @@ test("模型级 400 翻成 404，响应原文保留", async () => {
 
 test("网络错误与超时分流为 503 / 504", async () => {
   const timeout = await forwardRequest(`${BASE}/chat/completions`, { body: "{}" }, auth, {
+    deviceIdentity: TEST_IDENTITY,
     fetchImpl: async () => { throw new DOMException("timed out", "TimeoutError") },
   })
   assert.equal(timeout.status, 504)
   assert.equal((await timeout.json()).error.code, CODES.upstreamTimeout)
   const network = await forwardRequest(`${BASE}/chat/completions`, { body: "{}" }, auth, {
+    deviceIdentity: TEST_IDENTITY,
     fetchImpl: async () => { throw new TypeError("fetch failed") },
   })
   assert.equal(network.status, 503)

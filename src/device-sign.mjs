@@ -155,7 +155,8 @@ export function resetDeviceIdentityCache() {
  * @returns {Record<string, string>}
  */
 export function deviceSignHeaders({ sk, method, url, body, identity, now = Date.now, nonce = () => randomBytes(16).toString("hex") }) {
-  const device = identity ?? loadDeviceIdentity()
+  // identity 显式传 null 表示「没有凭据」，不要回退到本机凭据（测试与无凭据场景用）。
+  const device = identity === undefined ? loadDeviceIdentity() : identity
   if (!device) {
     const error = new Error("未找到 Croli 设备凭据：请先安装并登录 Croli 官方客户端（secret:free-device-key.croli）")
     error.code = "croli_device_credential_missing"
