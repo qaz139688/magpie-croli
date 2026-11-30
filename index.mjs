@@ -391,7 +391,7 @@ export const CroliAuthPlugin = async (_ctx = {}, _options = {}) => {
         const fallback = staticModels()
         if (!gatewayKeyOf(auth)) return fallback
         try {
-          const live = await fetchLiveModels(auth)
+          const live = await fetchLiveModels(auth, { deviceIdentity: _options.deviceIdentity })
           const out = {}
           for (const model of live) out[model.id] = { ...fallback[model.id], ...model }
           return out

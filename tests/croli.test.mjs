@@ -237,7 +237,7 @@ test("过期额度会话不导致 API Key 被标记失效", async () => {
 })
 
 test("provider.models 仅把网关 401 标成 Key 失效", async (t) => {
-  const plugin = await CroliAuthPlugin()
+  const plugin = await CroliAuthPlugin({}, { deviceIdentity: TEST_IDENTITY })
   t.mock.method(globalThis, "fetch", async () => json({ error: { message: "unauthorized" } }, 401))
   await assert.rejects(() => plugin.provider.models({}, { auth }), (error) => error.signIn === "expired")
 })
