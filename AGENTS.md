@@ -94,6 +94,7 @@ PR 是 GitHub 对受保护分支的技术要求（直推报 `GH006`），批准�
 | 41 | **本地测试全绿，GitHub CI 却红在「语义测试」** | 凡是读了本机平台状态的逻辑（Windows 凭据管理器、本机文件、本机网络），函数必须支持注入 —— 例如 `deviceSignHeaders({ identity })`、`forwardRequest(..., { deviceIdentity })`、`CroliAuthPlugin({}, { deviceIdentity })`；测试里用 `generateKeyPairSync` 现场生成密钥，绝不读真实凭据。判据：`npm run test:ci`（`CROLI_DEVICE_KEY_DISABLE=1`）全过 —— 等价于 CI 那台没有本机凭据的机器 | `src/device-sign.mjs` · `tests/croli.test.mjs` · `tests/device-sign.test.mjs` |
 | 42 | **模型列表里一直有已经下架的模型（`gpt-6-luna` / `grok-4.6`），选了报「无可用渠道」** | `/v1/models` 和聊天一样要设备签名；`fetchLiveModels` 不带 `x-croli-device-*` 会被上游按旧客户端回 `403 access_denied`，`provider.models` 只能回退静态表。判据：`node -e` 直接调 `fetchLiveModels` 能拿到 6 条，`magpie provider models croli` 显示 `6 exposed of 6` | `src/croli.mjs` 的 `fetchLiveModels` |
 | 43 | **登录隔天就 `invalid_grant`，只能重新导入** | Clerk `refresh_token` 是一次性轮换的：刷新成功后必须先把新 access/refresh token 原子写回本机 Croli `auth.json`，再换网关 Key；relay 临时失败要保留旧 `csk_` Key。官方客户端先续期时直接采用它的新 token，不重复消耗。判据：`node --test` 里「刷新成功后把轮换后的会话写回本机 auth.json」「relay 暂时失败时保留旧 csk Key」两条用例全过 | `src/croli-account.mjs` 的 `refreshAccount` · `tests/croli-account.test.mjs` |
+| 44 | **调用报 HTTP 530 / Cloudflare error 1033，误以为 Key 或签名坏了** | 这是 Croli 自己的 Cloudflare Tunnel 暂时不可达（上游网络故障），不是本地配置问题；等几十秒到几分钟重试即可，不要重登、换 Key 或改代理。判据：`magpie provider test croli` 恢复 `✓ chat`；期间 `curl https://ds.croli.net/v1/models` 也会是 530 | README 常见问题 · `docs/internals.md` 错误分类 |
 
 ---
 

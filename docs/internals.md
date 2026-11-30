@@ -94,6 +94,7 @@ DSH / 其他 OpenAI 客户端
 - 网络错误：503；超时：504。
 - 额度 JWT 失效：只影响额度卡片，不把网关 Key 标记失效。
 - 400/422 的余额、渠道、模型、限流错误使用脚手架 `rewriteRefusal()`；其他响应和 SSE 原样返回。
+- 上游 530 / Cloudflare error 1033 是 Croli 的 Cloudflare Tunnel 暂时不可达，属于上游网络故障，不是 Key、设备签名或插件错误；恢复后自动正常。
 
 ## 验证
 
