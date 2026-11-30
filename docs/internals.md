@@ -29,7 +29,7 @@ DSH / 其他 OpenAI 客户端
 `auth.methods[0]` 使用脚手架的本机客户端导入形态：
 
 1. `authorize()` 立即返回 `opened: true`，不等待网络。
-2. `callback()` 读取一次 Croli `auth.json` 的 Clerk access token。
+2. `callback()` 读取一次 Croli `auth.json` 的 Clerk access token。文件在官方客户端的配置目录里，**目录名首字母大写**：Linux `$XDG_CONFIG_HOME/Croli`（默认 `~/.config/Croli`）、Windows `%APPDATA%\Croli`、macOS `~/Library/Application Support/Croli`；小写 `croli` 仅作回退（区分大小写的文件系统上找不到大写目录时才用得上）。
 3. 用 `GET https://api.croli.net/relay/api/relay/search` 换取覆盖核心模型的 `sk`（判据见 `CORE_MODEL_IDS`）。
 4. 宿主保存 `{ type: "oauth", access: <sk>, refresh: <Clerk refresh token>, expires: <ms> }`。
 5. 聊天只使用 `sk`；账户 JWT 用于积分、签到、每日任务和邀请。

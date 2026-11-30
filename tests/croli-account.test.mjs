@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { mkdtemp, writeFile, readFile, readdir, rm } from "node:fs/promises"
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -230,6 +230,38 @@ test("刷新成功后把轮换后的会话写回本机 auth.json，宿主没落�
     assert.equal(saved.access_token, nextJwt)
     assert.equal(saved.refresh_token, "refresh_new")
     assert.equal(saved.expires_at, Math.floor((now + 3_600_000) / 1000))
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test("续期写回也落到大写 `Croli/auth.json`（Linux 真实目录名）", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "croli-persist-case-test-"))
+  const file = join(dir, "Croli", "auth.json")
+  const now = 1_700_000_000_000
+  const nextJwt = fakeJwt({ sub: "user_test", exp: 2_000_000_000 })
+  try {
+    // 只建大写 `Croli`；APPDATA / XDG_CONFIG_HOME 都指向临时目录，不读开发机的真登录态。
+    await mkdir(join(dir, "Croli"), { recursive: true })
+    await writeFile(file, JSON.stringify({
+      access_token: fakeJwt({ sub: "user_test" }),
+      refresh_token: "refresh_old",
+      expires_at: Math.floor(now / 1000) + 7200,
+    }))
+    await refreshAccount(account(), {
+      env: { APPDATA: dir, XDG_CONFIG_HOME: dir },
+      now: () => now,
+      fetchImpl: async (url) => {
+        if (url === CLERK_TOKEN_URL) return json({ access_token: nextJwt, refresh_token: "refresh_new", expires_in: 3600 })
+        if (url === RELAY_SEARCH) return json({ resources: [{ url: "https://ds.croli.net/v1", sk: "csk_new", models: MODEL_SPECS.map((spec) => spec.id) }] })
+        throw new Error(`unexpected ${url}`)
+      },
+    })
+    const saved = JSON.parse(await readFile(file, "utf8"))
+    assert.equal(saved.access_token, nextJwt)
+    assert.equal(saved.refresh_token, "refresh_new")
+    assert.equal(saved.expires_at, Math.floor((now + 3_600_000) / 1000))
+    assert.deepEqual(await readdir(dir), ["Croli"], "不能凭空建出小写 `croli` 目录")
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

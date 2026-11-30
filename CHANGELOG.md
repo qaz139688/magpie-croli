@@ -1,5 +1,24 @@
 # 更新记录
 
+## 0.1.11 — 2026-11-30
+
+**修复 Linux 上读不到本机 Croli 登录态：配置目录名是大写 `Croli`**
+
+- 症状：Linux 上点「从本机 Croli 登录态导入 API Key」永远报「没有读到 Croli 登录态」，
+  即使 `~/.config/Croli/auth.json` 存在；登录续期轮换后的 token 也写不回官方客户端。
+- 根因：`defaultCroliAuthFiles()` 写死小写 `~/.config/croli/auth.json`。Croli 客户端是 Electron
+  应用（`productName: "Croli"`），真实目录是 `~/.config/Croli`。NTFS / APFS 不区分大小写，
+  Windows / macOS 上侥幸能过；ext4 / xfs 上必然 ENOENT —— 报出来的却是「没有登录态」。
+- 修复：候选路径改成「平台配置根 × 目录名」，大写优先、小写回退 ——
+  Linux `$XDG_CONFIG_HOME/Croli`（默认 `~/.config/Croli`）、Windows `%APPDATA%\Croli`、
+  macOS `~/Library/Application Support/Croli`；导入、续期读、续期写回共用同一份列表，
+  写回只落到已存在的文件，不会凭空建出小写 `croli` 目录。
+- 读不到时错误里列出找过的路径，大小写写错一眼能看出来，不再只有一句 ENOENT。
+- 测试：新增四条用例 —— 候选顺序与 `XDG_CONFIG_HOME` / `APPDATA`、只在 `Croli/auth.json`
+  时能导入、续期写回落到大写目录、错误信息列出路径；`node --test` 441 条全过，
+  `npm run test:ci`（CI 等价入口）同样 441 条。
+- 版本 0.1.10 → 0.1.11。
+
 ## 0.1.10 — 2026-11-29
 
 **恢复免费模型调用：插件直接做设备签名**

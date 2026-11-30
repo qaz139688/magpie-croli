@@ -144,11 +144,32 @@ function jwtPayload(token) {
   }
 }
 
+// Croli 官方客户端（Electron，`productName: "Croli"`）把登录态放在
+// 「平台配置根 + productName」下：Linux `~/.config/Croli`、Windows `%APPDATA%\Croli`、
+// macOS `~/Library/Application Support/Croli` —— **目录名首字母大写**。
+//
+// 旧代码只找小写 `croli`：ext4 / xfs 这类区分大小写的文件系统上永远读不到 auth.json
+// （导入报「没有读到 Croli 登录态」，续期写回也落空），只在 NTFS / APFS 上被
+// 「大小写不敏感」侥幸盖住。两个名字都列、大写优先，并补上 macOS 的配置根。
+const CROLI_CONFIG_DIR_NAMES = Object.freeze(["Croli", "croli"])
+
+/** 平台配置根：Windows `%APPDATA%`、macOS `~/Library/Application Support`、其余 `$XDG_CONFIG_HOME` 或 `~/.config`。 */
+function configRoots(env, platform = process.platform) {
+  const home = homedir()
+  const roots = []
+  if (env.APPDATA) roots.push(env.APPDATA)
+  if (platform === "darwin") roots.push(join(home, "Library", "Application Support"))
+  const xdg = String(env.XDG_CONFIG_HOME ?? "").trim()
+  roots.push(xdg || join(home, ".config"))
+  return [...new Set(roots)]
+}
+
 export function defaultCroliAuthFiles(env = process.env) {
   if (env.CROLI_AUTH_FILE) return [env.CROLI_AUTH_FILE]
   const files = []
-  if (env.APPDATA) files.push(join(env.APPDATA, "croli", "auth.json"))
-  files.push(join(homedir(), ".config", "croli", "auth.json"))
+  for (const root of configRoots(env)) {
+    for (const name of CROLI_CONFIG_DIR_NAMES) files.push(join(root, name, "auth.json"))
+  }
   return [...new Set(files)]
 }
 
@@ -166,7 +187,12 @@ export async function importDesktopKey({ authFile, fetchImpl = fetch, env = proc
       lastError = error
     }
   }
-  if (!document) throw fail(`没有读到 Croli 登录态：${lastError?.message ?? "auth.json 不存在"}`, 401, CODES.signInRequired)
+  if (!document) {
+    // 把找过的路径写进错误：目录名大小写写错（旧版在小写 `croli` 上找）时，
+    // 只报 ENOENT 会让人以为「客户端没登录」，其实是路径没命中。
+    const tried = files.map((file) => file.replace(homedir(), "~")).join("、")
+    throw fail(`没有读到 Croli 登录态：${lastError?.message ?? "auth.json 不存在"}（找过 ${tried}）`, 401, CODES.signInRequired)
+  }
   const exchanged = await exchangeRelayKey(document.access_token, { fetchImpl })
   const payload = jwtPayload(document.access_token)
   const expiresAt = Number(document.expires_at) > 0 ? Number(document.expires_at) * 1000 : Number(payload.exp) > 0 ? Number(payload.exp) * 1000 : 0

@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { mkdtemp, writeFile, rm } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises"
+import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { CroliAuthPlugin } from "../index.mjs"
@@ -23,6 +23,7 @@ import {
   forwardRequest,
   fetchLiveModels,
   exchangeRelayKey,
+  defaultCroliAuthFiles,
   importDesktopKey,
   fetchCredits,
 } from "../src/croli.mjs"
@@ -182,6 +183,70 @@ test("一次性导入只依赖临时 auth 文件，返回独立 Key 与账号 me
     assert.equal(result.metadata.croliAccessToken, token)
     assert.equal(result.metadata.croliExpiresAt, new Date(2_000_000_000_000).toISOString())
   } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test("本机登录态先找大写 `Croli` 目录，再回退小写，并尊重 XDG_CONFIG_HOME / APPDATA", () => {
+  const windows = defaultCroliAuthFiles({ APPDATA: "/appdata", XDG_CONFIG_HOME: "/xdg" })
+  assert.deepEqual(windows.slice(0, 2), [
+    join("/appdata", "Croli", "auth.json"),
+    join("/appdata", "croli", "auth.json"),
+  ], "Windows 配置根下大写优先、小写回退")
+  const xdg = windows.indexOf(join("/xdg", "Croli", "auth.json"))
+  assert.ok(xdg >= 0, "XDG 配置根参与候选")
+  assert.equal(windows[xdg + 1], join("/xdg", "croli", "auth.json"), "XDG 配置根下也是大写优先")
+
+  // macOS 还会在中间插一个 `~/Library/Application Support` 根，所以用下标而不是整体比对。
+  const home = defaultCroliAuthFiles({})
+  const config = home.indexOf(join(homedir(), ".config", "Croli", "auth.json"))
+  assert.ok(config >= 0, "`~/.config/Croli` 参与候选")
+  assert.equal(home[config + 1], join(homedir(), ".config", "croli", "auth.json"), "`~/.config` 下也是大写优先")
+  assert.deepEqual(defaultCroliAuthFiles({ CROLI_AUTH_FILE: "/tmp/auth.json" }), ["/tmp/auth.json"])
+})
+
+test("区分大小写的文件系统上也能从 `Croli/auth.json` 导入（Linux 真实目录名）", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "magpie-croli-case-"))
+  const previousHome = process.env.HOME
+  try {
+    // 只建大写 `Croli`：小写 `croli` 不存在，等价于 ext4 上的真实目录结构。
+    // HOME / APPDATA / XDG_CONFIG_HOME 都指向临时目录，任何平台上都不会读开发机的真登录态。
+    process.env.HOME = dir
+    const authFile = join(dir, "Croli", "auth.json")
+    await mkdir(join(dir, "Croli"), { recursive: true })
+    const token = fakeJwt({ sub: "user_case", exp: 2_000_000_000 })
+    await writeFile(authFile, JSON.stringify({ access_token: token, expires_at: 2_000_000_000 }))
+    const result = await importDesktopKey({
+      env: { APPDATA: dir, XDG_CONFIG_HOME: dir },
+      fetchImpl: async () => json({ resources: [{ url: BASE, sk: "csk_case", models: MODEL_SPECS.map((spec) => spec.id) }] }),
+    })
+    assert.equal(result.key, "csk_case")
+    assert.equal(result.uid, "user_case")
+    assert.equal(result.source, authFile)
+  } finally {
+    if (previousHome === undefined) delete process.env.HOME
+    else process.env.HOME = previousHome
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test("读不到登录态时，错误里列出找过的路径（大小写写错一眼能看出来）", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "magpie-croli-missing-"))
+  const previousHome = process.env.HOME
+  try {
+    process.env.HOME = dir
+    await assert.rejects(
+      () => importDesktopKey({ env: { APPDATA: dir, XDG_CONFIG_HOME: dir } }),
+      (error) => {
+        assert.match(error.message, /没有读到 Croli 登录态/)
+        assert.match(error.message, /Croli/)
+        assert.match(error.message, /croli/)
+        return true
+      },
+    )
+  } finally {
+    if (previousHome === undefined) delete process.env.HOME
+    else process.env.HOME = previousHome
     await rm(dir, { recursive: true, force: true })
   }
 })
