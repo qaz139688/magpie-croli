@@ -5,7 +5,7 @@
     "croli"
   ],
   "summary": {
-    "en": "Croli provider for magpie: device signing for Croli free models, plus sign-in, credits, daily check-in and invite links. Model calls work directly once Croli has been signed in on this machine.",
-    "zh": "magpie 里的 Croli 供应商：支持免费模型的设备签名，另有登录、积分、每日签到与邀请链接。本机登录过 Croli 客户端后，模型可直接调用。"
+    "en": "Croli provider for magpie: device signing for Croli free models, automatic sign-in renewal, credits, daily check-in and invite links. Model calls work directly once Croli has been signed in on this machine.",
+    "zh": "magpie 里的 Croli 供应商：支持免费模型的设备签名、登录自动续期，另有积分、每日签到与邀请链接。本机登录过 Croli 客户端后，模型可直接调用。"
   }
 }

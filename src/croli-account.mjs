@@ -1,6 +1,7 @@
 // Croli 账户能力：Clerk 续期、每日任务、邀请码与真实对话完成上报。
 // 秘密只存在 magpie 凭证对象内；邀请缓存只保存可公开的 code / URL / 奖励统计。
-import { readFile } from "node:fs/promises"
+import { readFile, writeFile, rename, rm } from "node:fs/promises"
+import { randomUUID } from "node:crypto"
 import { homedir } from "node:os"
 import { join } from "node:path"
 
@@ -95,6 +96,57 @@ async function readDesktopAuth(env) {
   return {}
 }
 
+/** 找到本机实际存在的 Croli 登录文件；不存在就不碰。 */
+async function existingDesktopAuthFile(env) {
+  for (const file of defaultCroliAuthFiles(env)) {
+    try {
+      await readFile(file, "utf8")
+      return file
+    } catch {}
+  }
+  return null
+}
+
+/**
+ * 把 Clerk 轮换后的新会话写回本机 Croli 登录文件（原子替换）。
+ *
+ * 为什么必须写：refresh_token 是一次性的，Clerk 刷新成功那一刻旧 token 就失效了。
+ * 如果只把新 token 交给宿主保存，而宿主在落盘前崩溃/退出，下一次刷新就永远
+ * invalid_grant，只能让用户重新导入。先写回官方客户端的 auth.json，客户端和插件
+ * 共用同一份最新会话，重启后也能接着续。
+ *
+ * 只在文件已存在时更新，且调用方先确认 uid 一致，不覆盖别的账号。
+ */
+async function persistDesktopAuth(env, { accessToken, refreshToken, expiresAt }) {
+  const token = secret(accessToken)
+  const refresh = secret(refreshToken)
+  if (!token || !refresh || !Number.isFinite(expiresAt)) return false
+  const file = await existingDesktopAuthFile(env)
+  if (!file) return false
+  let current
+  try {
+    current = JSON.parse(await readFile(file, "utf8"))
+  } catch {
+    return false
+  }
+  if (!current || typeof current !== "object") return false
+  const next = {
+    ...current,
+    access_token: token,
+    refresh_token: refresh,
+    expires_at: Math.floor(expiresAt / 1000),
+  }
+  const tmp = `${file}.magpie-${process.pid}-${randomUUID()}.tmp`
+  try {
+    await writeFile(tmp, JSON.stringify(next, null, 2), { mode: 0o600 })
+    await rename(tmp, file)
+    return true
+  } catch {
+    try { await rm(tmp, { force: true }) } catch {}
+    return false
+  }
+}
+
 function importedRecord(imported, auth, now) {
   const expires = Number(imported.expiresAt) || now()
   return {
@@ -115,6 +167,31 @@ export async function refreshAccount(auth, { fetchImpl = fetch, env = process.en
   const desktop = await readDesktopAuth(env)
   const desktopSub = jwtSub(desktop.access_token)
   const desktopAllowed = desktopSub && desktopSub === expectedUid(auth)
+  const desktopAccess = secret(desktop.access_token)
+  const desktopExpires = Number(desktop.expires_at) > 0 ? Number(desktop.expires_at) * 1000 : 0
+  const currentJwt = accountJwt(auth)
+
+  // 官方客户端可能已经先续过：它的 access token 更新且未过期时，直接用它换 Key，
+  // 不再花 refresh token（一次性 token 省一次消耗，也避开两边同时轮换的竞争）。
+  if (desktopAllowed && desktopAccess && desktopAccess !== currentJwt && desktopExpires > now() + 60_000) {
+    try {
+      const imported = await importDesktopKey({ fetchImpl, env })
+      assertUidMatch(auth, imported.uid, "桌面登录账号")
+      const record = importedRecord(imported, auth, now)
+      if (record.expires > now() + 60_000) {
+        await persistDesktopAuth(env, {
+          accessToken: record.metadata.croliAccessToken,
+          refreshToken: record.refresh,
+          expiresAt: record.expires,
+        })
+        return record
+      }
+    } catch {
+      // 官方 access token 换 Key 失败（目录接口抖动）→ 继续走下面的 refresh token，
+      // 不把一次网络错误当成登录失效。
+    }
+  }
+
   let token = secret(auth.refresh)
   if (!token && desktopAllowed) token = secret(desktop.refresh_token)
   if (!token) {
@@ -165,11 +242,28 @@ export async function refreshAccount(auth, { fetchImpl = fetch, env = process.en
     throw fail("Clerk 刷新响应缺少 access_token 或有效 expires_in", 502, CODES.upstreamError)
   }
   assertUidMatch(auth, jwtSub(jwt), "Clerk 续期返回账号")
-  const relay = await exchangeRelayKey(jwt, { fetchImpl })
+  const refreshToken = secret(renewed.refresh_token) || token
   const expires = now() + expiresIn * 1000
+
+  // 先把轮换后的新会话写回本机登录文件，再换网关 Key：
+  // 这样即使 relay 临时失败或宿主没来得及落盘，下一次仍然能从最新 token 续期。
+  if (desktopAllowed) {
+    await persistDesktopAuth(env, { accessToken: jwt, refreshToken, expiresAt: expires })
+  }
+
+  let relay
+  try {
+    relay = await exchangeRelayKey(jwt, { fetchImpl })
+  } catch (error) {
+    const existing = secret(auth?.access)
+    if (!existing) throw error
+    // 目录接口暂时不可用：保留现有 csk Key，聊天不受影响；下次刷新再换。
+    relay = { key: existing, matchedModels: 0 }
+  }
+
   return {
     access: relay.key,
-    refresh: secret(renewed.refresh_token) || token,
+    refresh: refreshToken,
     expires,
     metadata: {
       ...(auth.metadata ?? {}),

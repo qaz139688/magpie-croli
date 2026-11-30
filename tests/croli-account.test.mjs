@@ -206,6 +206,93 @@ test("Clerk 刷新只发送三项表单并合并新网关 Key 与 metadata", asy
   assert.equal(result.metadata.croliAccessToken, nextJwt)
 })
 
+test("刷新成功后把轮换后的会话写回本机 auth.json，宿主没落盘也能续", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "croli-persist-test-"))
+  const file = join(dir, "auth.json")
+  const now = 1_700_000_000_000
+  const nextJwt = fakeJwt({ sub: "user_test", exp: 2_000_000_000 })
+  try {
+    await writeFile(file, JSON.stringify({
+      access_token: fakeJwt({ sub: "user_test" }),
+      refresh_token: "refresh_old",
+      expires_at: Math.floor(now / 1000) + 7200,
+    }))
+    await refreshAccount(account(), {
+      env: { CROLI_AUTH_FILE: file },
+      now: () => now,
+      fetchImpl: async (url) => {
+        if (url === CLERK_TOKEN_URL) return json({ access_token: nextJwt, refresh_token: "refresh_new", expires_in: 3600 })
+        if (url === RELAY_SEARCH) return json({ resources: [{ url: "https://ds.croli.net/v1", sk: "csk_new", models: MODEL_SPECS.map((spec) => spec.id) }] })
+        throw new Error(`unexpected ${url}`)
+      },
+    })
+    const saved = JSON.parse(await readFile(file, "utf8"))
+    assert.equal(saved.access_token, nextJwt)
+    assert.equal(saved.refresh_token, "refresh_new")
+    assert.equal(saved.expires_at, Math.floor((now + 3_600_000) / 1000))
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test("relay 暂时失败时保留旧 csk Key，刷新后的 token 仍然生效", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "croli-persist-relay-test-"))
+  const file = join(dir, "auth.json")
+  const now = 1_700_000_000_000
+  const nextJwt = fakeJwt({ sub: "user_test", exp: 2_000_000_000 })
+  try {
+    await writeFile(file, JSON.stringify({
+      access_token: fakeJwt({ sub: "user_test" }),
+      refresh_token: "refresh_old",
+      expires_at: Math.floor(now / 1000) + 7200,
+    }))
+    const result = await refreshAccount(account(), {
+      env: { CROLI_AUTH_FILE: file },
+      now: () => now,
+      fetchImpl: async (url) => {
+        if (url === CLERK_TOKEN_URL) return json({ access_token: nextJwt, refresh_token: "refresh_new", expires_in: 3600 })
+        if (url === RELAY_SEARCH) throw new TypeError("network down")
+        throw new Error(`unexpected ${url}`)
+      },
+    })
+    assert.equal(result.access, "csk_test")
+    assert.equal(result.refresh, "refresh_new")
+    const saved = JSON.parse(await readFile(file, "utf8"))
+    assert.equal(saved.refresh_token, "refresh_new")
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test("官方客户端已先续期时直接用它换 Key，不再消耗 refresh token", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "croli-desktop-first-test-"))
+  const file = join(dir, "auth.json")
+  const now = 1_700_000_000_000
+  const desktopJwt = fakeJwt({ sub: "user_test", exp: 1_700_003_600 })
+  let clerkCalls = 0
+  try {
+    await writeFile(file, JSON.stringify({
+      access_token: desktopJwt,
+      refresh_token: "refresh_desktop_new",
+      expires_at: Math.floor(now / 1000) + 3600,
+    }))
+    const result = await refreshAccount(account(), {
+      env: { CROLI_AUTH_FILE: file },
+      now: () => now,
+      fetchImpl: async (url) => {
+        if (url === CLERK_TOKEN_URL) { clerkCalls++; return json({ error: "should not refresh" }, 400) }
+        if (url === RELAY_SEARCH) return json({ resources: [{ url: "https://ds.croli.net/v1", sk: "csk_desktop", models: MODEL_SPECS.map((spec) => spec.id) }] })
+        throw new Error(`unexpected ${url}`)
+      },
+    })
+    assert.equal(clerkCalls, 0)
+    assert.equal(result.access, "csk_desktop")
+    assert.equal(result.refresh, "refresh_desktop_new")
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 test("旧 refresh token invalid_grant 时仅用桌面端更新的 token 重试一次", async () => {
   const dir = await mkdtemp(join(tmpdir(), "croli-refresh-test-"))
   const file = join(dir, "auth.json")

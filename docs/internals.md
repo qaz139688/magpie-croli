@@ -34,7 +34,7 @@ DSH / 其他 OpenAI 客户端
 4. 宿主保存 `{ type: "oauth", access: <sk>, refresh: <Clerk refresh token>, expires: <ms> }`。
 5. 聊天只使用 `sk`；账户 JWT 用于积分、签到、每日任务和邀请。
 
-`refresh()` 通过 `https://clerk.croli.net/oauth/token` 的公共客户端表单续期，只发送 `grant_type`、`client_id`、`refresh_token` 三项。新 refresh token 非空就替换，否则保留旧值；同账号 single-flight。遇到 `invalid_grant` 时，仅在本机登录文件提供了不同 token 的情况下重试一次，用于兼容官方客户端已经轮换 token 的场景。网络错误不会误删账号。
+`refresh()` 通过 `https://clerk.croli.net/oauth/token` 的公共客户端表单续期，只发送 `grant_type`、`client_id`、`refresh_token` 三项。新 refresh token 非空就替换，否则保留旧值；同账号 single-flight。遇到 `invalid_grant` 时，仅在本机登录文件提供了不同 token 的情况下重试一次，用于兼容官方客户端已经轮换 token 的场景。刷新成功后会先把新 access/refresh token 原子写回本机 Croli `auth.json`，再换网关 Key；relay 临时失败时保留旧 `csk_` Key，避免一次性 refresh token 因宿主没来得及落盘而永久失效。网络错误不会误删账号。
 
 纯 API Key 不进入刷新链，聊天始终不依赖官方客户端进程。网关目录没有返回 `sk` 的 TTL；Key 被吊销或轮换时，重新导入即可。
 
@@ -79,11 +79,13 @@ DSH / 其他 OpenAI 客户端
 | 模型 | 实际上游标识 | 上下文 | 输出 |
 |---|---|---:|---:|
 | `DeepSeek-V4.1-Flash` | `deepseek/deepseek-v4.1-flash-1017` | 1,048,576 | 384,000 |
-| `gpt-6-luna` | `gpt-6-luna` | 1,050,000 | 128,000 |
+| `gpt-6.1-sol` | `gpt-6.1-sol` | 1,050,000 | 128,000 |
+| `gpt-5.6-sol` | `gpt-5.6-sol` | 1,000,000 | 128,000 |
+| `gpt-5.6-luna` | `gpt-5.6-luna` | 1,000,000 | 128,000 |
 | `claude-opus-5.5` | `group/auto-claude-opus-5-5`，响应头另标 OpenRouter Claude Opus 5.5 | 1,000,000 | 128,000 |
-| `grok-4.6` | `x-ai/grok-4.6` | 500,000 | 450,000 |
+| `claude-sonnet-5-5` | `claude-sonnet-5-5` | 1,000,000 | 128,000 |
 
-上下文与输出上限来自上游实时目录和官方文档，不是脚手架占位值。已实测的模型都识别了测试图中的 `MAGPIE`，因此显式声明 `capabilities.input.image: true`；新增的四项（`gpt-6.1-sol` / `gpt-5.6-sol` / `gpt-5.6-luna` / `claude-sonnet-5-5`）只实测了文本，上游标识按同 ID 透传、未单独抓包核对，窗口字段见上表注释。
+上下文与输出上限来自上游实时目录和官方文档，不是脚手架占位值。已实测的模型都识别了测试图中的 `MAGPIE`，因此显式声明 `capabilities.input.image: true`；`gpt-6.1-sol` / `gpt-5.6-sol` / `gpt-5.6-luna` / `claude-sonnet-5-5` 只实测了文本，上游标识按同 ID 透传、未单独抓包核对。静态表里仍保留 `gpt-6-luna` 和 `grok-4.6` 用于排序，但上游目录已下架，`fetchLiveModels` 会把它们过滤掉，不会出现在模型列表里。
 
 ## 错误分类
 

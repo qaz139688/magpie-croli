@@ -17,10 +17,15 @@
   网络自动识别（直连 → `HTTPS_PROXY`/`HTTP_PROXY` → Windows 系统代理 → 常见本地代理端口），
   内网经 WSL 转发的场景已实测（自动选中 `127.0.0.1:19080`）。
 - `docs/internals.md` 补上 `forwardRequest` 的设备签名说明；`MAINTENANCE.md` 模块数更新为 34。
+- `/v1/models` 也补上同一套设备签名：之前目录请求不带签名，被上游按旧客户端返回 403，
+  插件一直回退静态表，导致已下架的 `gpt-6-luna` / `grok-4.6` 仍出现在模型列表里。
+- 登录续期自动持久化：Clerk 刷新成功后先把新 access/refresh token 原子写回本机 Croli `auth.json`，
+  再换网关 Key；relay 临时失败保留旧 `csk_` Key。`refreshLead` 从 5 分钟提到 6 小时，避免休眠错过续期窗口。
 - 测试：设备身份支持注入固定密钥，`forwardRequest` 的用例在没有本机凭据的环境（CI / Linux）也能跑；
-  新增 `tests/device-sign.test.mjs` 覆盖 `device_id` 算法、六行 canonical 与验签。
+  新增 `tests/device-sign.test.mjs` 覆盖 `device_id` 算法、六行 canonical 与验签；
+  新增登录持久化、relay 失败保留 Key、官方客户端先续期三条用例。
 - 实测：`/v1/models` 200；`DeepSeek-V4.1-Flash`、`claude-opus-5.5` 非流式与流式均正常出字；
-  全套 429 个测试通过，`node scripts/check.mjs` 45/45，`node scripts/check-ua.mjs` 0 失败。
+  全套 437 个测试通过，`node scripts/check.mjs` 45/45，`node scripts/check-ua.mjs` 0 失败。
 - 版本 0.1.9 → 0.1.10。
 
 ## 0.1.9 — 2026-11-28

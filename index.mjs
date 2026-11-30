@@ -174,7 +174,8 @@ export const CroliAuthPlugin = async (_ctx = {}, _options = {}) => {
       provider: PROVIDER,
       icon: ICON,
       maxConcurrency: 4,
-      refreshLead: 5 * 60_000,
+      // 24 小时会话提前 6 小时续：笔记本合盖/休眠错过 5 分钟窗口时会直接掉登录。
+      refreshLead: 6 * 60 * 60_000,
       options: [
         {
           key: "stream-usage",

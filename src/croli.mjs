@@ -75,12 +75,12 @@ function authHeaders(key, json = false) {
   }
 }
 
-async function fetchJson(url, { key, fetchImpl = fetch, timeoutMs = 30_000, method = "GET", body } = {}) {
+async function fetchJson(url, { key, fetchImpl = fetch, timeoutMs = 30_000, method = "GET", body, extraHeaders = {} } = {}) {
   let response
   try {
     response = await fetchImpl(url, {
       method,
-      headers: authHeaders(key, body !== undefined),
+      headers: { ...authHeaders(key, body !== undefined), ...extraHeaders },
       ...(body !== undefined ? { body: typeof body === "string" ? body : JSON.stringify(body) } : {}),
       signal: AbortSignal.timeout(timeoutMs),
       redirect: "error",
@@ -100,9 +100,15 @@ async function fetchJson(url, { key, fetchImpl = fetch, timeoutMs = 30_000, meth
   return data
 }
 
-export async function fetchLiveModels(auth, { fetchImpl = fetch } = {}) {
+export async function fetchLiveModels(auth, { fetchImpl = fetch, deviceIdentity } = {}) {
   const key = assertKey(auth)
-  const data = await fetchJson(`${BASE}/models`, { key, fetchImpl })
+  const url = `${BASE}/models`
+  const data = await fetchJson(url, {
+    key,
+    fetchImpl,
+    // /v1/models 也走设备门槛：不签名会被上游当成旧客户端直接 403（access_denied）。
+    extraHeaders: deviceSignHeaders({ sk: key, method: "GET", url, body: null, identity: deviceIdentity }),
+  })
   if (!Array.isArray(data.data)) throw fail("Croli /models 缺少 data 数组", 502, CODES.upstreamError)
   const present = new Set(data.data.map((row) => row?.id).filter(Boolean))
   return MODEL_SPECS.filter((spec) => present.has(spec.id)).map((spec) => ({ id: spec.id, name: spec.name }))

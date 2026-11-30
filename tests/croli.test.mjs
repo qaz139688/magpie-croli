@@ -132,10 +132,13 @@ test("网络错误与超时分流为 503 / 504", async () => {
 test("live 目录只保留四个目标模型，不把隐藏模型带进来", async () => {
   const rows = [...MODEL_SPECS.map((spec) => ({ id: spec.id })), { id: "claude-fable-5-2" }]
   const models = await fetchLiveModels(auth, {
+    deviceIdentity: TEST_IDENTITY,
     fetchImpl: async (url, init) => {
       assert.equal(url, `${BASE}/models`)
       assert.equal(init.headers.authorization, "Bearer csk_test")
       assert.equal(init.headers["user-agent"], OFFICIAL_UA)
+      assert.equal(init.headers["x-croli-device-id"], TEST_IDENTITY.deviceId)
+      assert.match(init.headers["x-croli-signature"], /^[A-Za-z0-9_-]+$/)
       return json({ data: rows })
     },
   })
@@ -143,7 +146,7 @@ test("live 目录只保留四个目标模型，不把隐藏模型带进来", asy
 })
 
 test("live 缺少目标模型时不从静态表补回", async () => {
-  const models = await fetchLiveModels(auth, { fetchImpl: async () => json({ data: [{ id: "grok-4.6" }] }) })
+  const models = await fetchLiveModels(auth, { deviceIdentity: TEST_IDENTITY, fetchImpl: async () => json({ data: [{ id: "grok-4.6" }] }) })
   assert.deepEqual(models.map((model) => model.id), ["grok-4.6"])
 })
 
