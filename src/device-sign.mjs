@@ -114,7 +114,9 @@ let memo = null
  * @param {{ cacheFile?: string, exec?: Function, env?: object, refresh?: boolean }} [options]
  * @returns {{ key: import("node:crypto").KeyObject, publicKey: import("node:crypto").KeyObject, deviceId: string, pkcs8: string } | null}
  */
-export function loadDeviceIdentity({ cacheFile = defaultCacheFile(), exec, env, refresh = false } = {}) {
+export function loadDeviceIdentity({ cacheFile = defaultCacheFile(), exec, env = process.env, refresh = false } = {}) {
+  // 测试/CI 用：显式关掉本机凭据，验证「没有设备私钥」的机器也能跑全部用例。
+  if (env?.CROLI_DEVICE_KEY_DISABLE === "1") return null
   if (!refresh && memo) return memo
   if (!refresh && cacheFile && existsSync(cacheFile)) {
     try {

@@ -24,6 +24,8 @@
 - 测试：设备身份支持注入固定密钥，`forwardRequest` 的用例在没有本机凭据的环境（CI / Linux）也能跑；
   新增 `tests/device-sign.test.mjs` 覆盖 `device_id` 算法、六行 canonical 与验签；
   新增登录持久化、relay 失败保留 Key、官方客户端先续期三条用例。
+- 新增 `npm run test:ci`：用 `CROLI_DEVICE_KEY_DISABLE=1` 关掉本机设备凭据跑全套测试，
+  模拟 GitHub 的 Linux runner；`pre-push` 全档改用它，避免再出现「本地全绿、CI 语义测试红」。
 - 实测：`/v1/models` 200；`DeepSeek-V4.1-Flash`、`claude-opus-5.5` 非流式与流式均正常出字；
   全套 437 个测试通过，`node scripts/check.mjs` 45/45，`node scripts/check-ua.mjs` 0 失败。
 - 版本 0.1.9 → 0.1.10。

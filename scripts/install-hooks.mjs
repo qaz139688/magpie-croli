@@ -9,7 +9,7 @@
 // 两个钩子的分工：
 //   pre-commit  privacy-scan --staged   只扫本次暂存的文件。毫秒级，防的是「秘密进了历史」。
 //   pre-push    快档（每次推送）        check + privacy
-//               全档（只在合入点）      + npm test + check-docs + npm pack --dry-run
+//               全档（只在合入点）      + npm run test:ci + check-docs + npm pack --dry-run
 //               合入点 = 推 main / 首次推一个新分支（git push -u）/ PLUGIN_FULL=1
 //
 // 用法：node scripts/install-hooks.mjs

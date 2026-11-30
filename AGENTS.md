@@ -91,7 +91,7 @@ PR 是 GitHub 对受保护分支的技术要求（直推报 `GH006`），批准�
 | 38 | **上游偶发或固定回 403 `TM.00000001`（文案是「网络繁忙，请稍后重试」），重试和换账号都没用**；或者某个 provider 换到新网络 / 新账号后就不通 | 每个打上游的 `fetch` 都**显式**带 `User-Agent`，值是**该服务官方客户端**的 UA —— 绝不写 `<包名>/<版本号>`，也绝不让宿主的 `magpie/<version>` 透传（插件不设 UA 时它就这么上去）。官方是网页就用完整 Chrome UA；有 App / CLI 客户端就用那个客户端的 UA。判据：`node scripts/check-ua.mjs` 退出 0（`npm run check` 也卡这一条） | README「3. User-Agent 常常是硬校验」· `scripts/check-ua.mjs` |
 | 39 | **插件选项拨了没反应**：开关还在模型下方，或者位置对了但拨完行为一点没变 | 三件事一起查：① `placement` 必须是**字符串** `"top"` —— `top: true` / `placement: true` / `"bottom"` 全部等于不指定；② 顶部位置要 magpie **≥ 0.1.2985**（旧版忽略这个字段，回退到模型下方，**不报错**）；③ 开关必须**在使用点实时读**（`input.magpie.option(PROVIDER, KEY) === true`）—— 切换只重拉模型列表、**不重跑工厂**，构造时缓存的值永远是旧的。**不要**加版本判断、**不要**为它新增 `auth.methods[]`。判据：`grep -n 'placement' index.mjs` 只出现 `placement: "top"`；`grep -n 'magpie?.option' index.mjs` 落在 `ask` / `authorize` / `usage` 里，不在工厂顶部 | HOOKS 四之一 · 一～三 |
 | 40 | **邀请挂错人**：码填了、注册也过了，上级没拿到奖励；或者「邀请码」那栏点开什么都没接 | 四条一起查：① 缓存与解析的键必须是**稳定 uid**（如 `metadata.userId`），不是显示名（`accountId` 是打码手机号 / 昵称，改名、重登都会变）；② 首选账号没码时**回退用户预留**，不许静默换到另一个有码的账号；③ 登录方式的 `prompts` **必须非空** —— 空的时候宿主调 `authorize(undefined)`，`ask()` 里问到的东西传不进去，手填入口在真实宿主上不可达（离线测试全绿也拦不住，必须有入口级用例：`ask({})` 给问题 → `ask({invite})` → `authorize(undefined)` 仍带码）；④ `authorize()` 零出站，分享页换状态只在 `ask()`，采集只在 `usage()` / `checkin()` 且每账号每天有界。判据：`cat ~/.cache/magpie/<prefix>-invite*.json` 的键是 uid 形状（不是 `138****8000` / 邮箱 / 昵称）；`grep -rn 'get prompts' index.mjs src/` 能看见**非空数组**（`return [invitePrompt()]`，不是 `return []`） | HOOKS 四之一 · 四～七 |
-| 41 | **本地测试全绿，GitHub CI 却红在「语义测试」** | 凡是读了本机平台状态的逻辑（Windows 凭据管理器、本机文件、本机网络），函数必须支持注入 —— 例如 `deviceSignHeaders({ identity })`、`forwardRequest(..., { deviceIdentity })`；测试里用 `generateKeyPairSync` 现场生成密钥，绝不读真实凭据。判据：在一台没有任何本机凭据的机器上跑 `node --test` 也全过（CI 就是那台机器） | `src/device-sign.mjs` · `tests/croli.test.mjs` · `tests/device-sign.test.mjs` |
+| 41 | **本地测试全绿，GitHub CI 却红在「语义测试」** | 凡是读了本机平台状态的逻辑（Windows 凭据管理器、本机文件、本机网络），函数必须支持注入 —— 例如 `deviceSignHeaders({ identity })`、`forwardRequest(..., { deviceIdentity })`、`CroliAuthPlugin({}, { deviceIdentity })`；测试里用 `generateKeyPairSync` 现场生成密钥，绝不读真实凭据。判据：`npm run test:ci`（`CROLI_DEVICE_KEY_DISABLE=1`）全过 —— 等价于 CI 那台没有本机凭据的机器 | `src/device-sign.mjs` · `tests/croli.test.mjs` · `tests/device-sign.test.mjs` |
 | 42 | **模型列表里一直有已经下架的模型（`gpt-6-luna` / `grok-4.6`），选了报「无可用渠道」** | `/v1/models` 和聊天一样要设备签名；`fetchLiveModels` 不带 `x-croli-device-*` 会被上游按旧客户端回 `403 access_denied`，`provider.models` 只能回退静态表。判据：`node -e` 直接调 `fetchLiveModels` 能拿到 6 条，`magpie provider models croli` 显示 `6 exposed of 6` | `src/croli.mjs` 的 `fetchLiveModels` |
 | 43 | **登录隔天就 `invalid_grant`，只能重新导入** | Clerk `refresh_token` 是一次性轮换的：刷新成功后必须先把新 access/refresh token 原子写回本机 Croli `auth.json`，再换网关 Key；relay 临时失败要保留旧 `csk_` Key。官方客户端先续期时直接采用它的新 token，不重复消耗。判据：`node --test` 里「刷新成功后把轮换后的会话写回本机 auth.json」「relay 暂时失败时保留旧 csk Key」两条用例全过 | `src/croli-account.mjs` 的 `refreshAccount` · `tests/croli-account.test.mjs` |
 
@@ -119,6 +119,10 @@ npm view <包名> version
 
 # 语义测试 —— check 查「形状」，它查「语义」（free 三分支 / 三态降级 / 404 vs 401 / 流式 usage）
 node --test
+
+# CI 等价测试 —— 关掉本机设备凭据再跑一遍；本地有 Croli 私钥时
+# `node --test` 会悄悄依赖它，这个命令才能提前发现 GitHub 上的红
+npm run test:ci
 
 # 维护检查 —— 改了代码有没有 bump、bump 了有没有打 tag、CHANGELOG 有没有这一节
 #   六条全不报错，但后果同一个：用户永远拿不到新版。发布前必跑。
@@ -359,7 +363,7 @@ node scripts/install-hooks.mjs
 |---|---|---|---|
 | `pre-commit` | 每次 `git commit` | `privacy-scan --staged`（只扫暂存） | 毫秒级 |
 | `pre-push` 快档 | 每次 `git push` | `check` + `privacy-scan` | 0~1 秒 |
-| `pre-push` 全档 | **合入点**：推 `main` / `git push -u` 首次推新分支 / `PLUGIN_FULL=1` | 快档 + `npm test` + `check-docs` + `pack --dry-run` | 约 3~5 秒 |
+| `pre-push` 全档 | **合入点**：推 `main` / `git push -u` 首次推新分支 / `PLUGIN_FULL=1` | 快档 + `npm run test:ci` + `check-docs` + `pack --dry-run` | 约 3~5 秒 |
 
 钩子模板在 `scripts/hooks/`（改模板后重跑 `install-hooks.mjs`，别手改 `.git/hooks/` 里的副本）。逃生门只跳过这一次：`PLUGIN_SKIP_HOOK=1 git push`。
 
