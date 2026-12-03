@@ -102,6 +102,23 @@ curl http://127.0.0.1:3425/v1/models
 
 ---
 
+## 自检工具
+
+`tools/` 下有三个本地核验工具，用来确认「这个名字背后现在到底是谁在服务」：
+
+```bash
+node tools/probe.mjs route        # 只读响应头里的上游模型名，1 次请求
+node tools/probe.mjs fp           # 取一份数字指纹样本
+python tools/probe-score.py <样本>   # 离线判归因，不联网
+node tools/model-health.mjs       # 巡检在线模型是否真的能回话
+```
+
+`probe.mjs` 内置三条约束（单请求、10 分钟冷却、每天 4 次）。原因是 Croli 免费池对
+短时间高密度请求会直接封账号——2026-12-03 实测约 30 次请求即触发
+`403 User has been banned`。细节见 [`tools/README.md`](./tools/README.md)。
+
+---
+
 ## 常见问题
 
 **模型调用报「Croli 拒绝了本机设备签名」怎么办？**
@@ -150,3 +167,11 @@ curl http://127.0.0.1:3425/v1/models
 ## 许可
 
 MIT。
+
+## 免责
+
+本项目与 Croli（STARRYY PRIVATE LIMITED）无隶属关系，不是官方工具，也未获其授权或背书。
+所有接口地址、请求头与模型名都来自公开可见的客户端行为与公开文档，上游随时可能变更。
+
+代码按「现状」提供，不带任何明示或暗示的担保。因使用本插件或 `tools/` 下的工具
+导致的账号限制、额度损耗或其他后果，由使用者自行承担。

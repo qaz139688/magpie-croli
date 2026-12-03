@@ -48,9 +48,13 @@ function warn(cond, name, note, fix) {
 }
 function walk(dir) {
   const out = []
+  const inTools = /[\\/]tools$/.test(dir)
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     if (e.name === "node_modules" || e.name === ".git") continue
     const p = join(dir, e.name)
+    // 本地自用、已被 .gitignore 排除的目录不进检查面：它们不进仓库也不进发布包
+    if (e.isDirectory() && e.name === ".vendored") continue
+    if (e.isDirectory() && inTools && e.name === "research") continue
     if (e.isDirectory()) out.push(...walk(p))
     else out.push(p)
   }

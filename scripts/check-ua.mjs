@@ -26,7 +26,7 @@ export const CHROME_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
 /** 跳过的目录：测试与发布脚本里出现坏 UA 是**故意的**（夹具 / 打 GitHub API）。 */
-const SKIP_DIRS = new Set(["node_modules", ".git", "tests", "test", "scripts", "dist", "coverage", ".github", "docs"])
+const SKIP_DIRS = new Set(["node_modules", ".git", "tests", "test", "scripts", "dist", "coverage", ".github", "docs", "research", ".vendored"])
 
 /** 自产品名形态：`magpie/…`、`magpie-cnb-auth/0.1.0`、`alysis-magpie/0.1.0`。 */
 const OWN_PRODUCT = /^(magpie|magpie-[\w.-]*|[\w.-]*magpie[\w.-]*)\//i

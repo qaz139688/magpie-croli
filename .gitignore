@@ -15,3 +15,10 @@ verification/
 magpie-croli-handoff/
 docs/device-signing.md
 scripts/verify-device-sign.mjs
+
+# 指纹库是第三方仓库（约 21MB），本地缓存即可，不进仓库
+.vendored/
+
+# 研究用探针、原始样本与历史输出：自用留档，不进发布包
+tools/research/
+tools/output/

@@ -1,6 +1,6 @@
 {
   "name": "magpie-croli",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "description": "Expose the verified Croli gateway models through magpie with native API-key passthrough, device signing for Croli free models, and no official-client prompt injection.",
   "type": "module",
   "main": "./index.mjs",
@@ -29,7 +29,11 @@
     "OFFICIAL-SOURCES.md",
     "SCORING.md",
     "CONTRIBUTING.md",
-    "docs"
+    "docs",
+    "tools/probe.mjs",
+    "tools/probe-score.py",
+    "tools/model-health.mjs",
+    "tools/README.md"
   ],
   "keywords": [
     "magpie",
