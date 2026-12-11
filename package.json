@@ -1,7 +1,7 @@
 {
   "name": "magpie-croli",
-  "version": "0.1.12",
-  "description": "Expose the verified Croli gateway models through magpie with native API-key passthrough, device signing for Croli free models, and no official-client prompt injection.",
+  "version": "0.1.13",
+  "description": "Expose the verified Croli gateway models through magpie with native API-key passthrough, device signing for Croli free models, and no official-client prompt injection. Not endorsed by Croli: the vendor treats third-party clients as a fair-use violation and may ban the account.",
   "type": "module",
   "main": "./index.mjs",
   "exports": "./index.mjs",
